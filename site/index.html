@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Padrs — a crisp, native Windows rich text editor</title>
+  <meta name="description" content="Padrs is a small, native Windows rich text editor built with Rust and the RichEdit control. One portable executable, no installer, no telemetry.">
+  <meta name="theme-color" content="#0b1220">
+  <meta property="og:title" content="Padrs — a crisp, native Windows rich text editor">
+  <meta property="og:description" content="A classic WordPad-style ribbon, RTF/TXT editing, embedded pictures, ruler, margins, and print preview. One portable executable for Windows.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="https://co2noss.github.io/Padrs/assets/padrs.png">
+  <link rel="icon" type="image/png" href="assets/padrs-logo.png">
+  <link rel="stylesheet" href="styles.css">
+  <script src="script.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+
+  <header class="site-header" id="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#top" aria-label="Padrs home">
+        <img src="assets/padrs-logo.png" alt="" width="36" height="36">
+        <span>Padrs</span>
+      </a>
+
+      <button class="nav-toggle" type="button" aria-controls="primary-nav" aria-expanded="false" aria-label="Open navigation menu">
+        <span class="nav-toggle-bar"></span>
+        <span class="nav-toggle-bar"></span>
+        <span class="nav-toggle-bar"></span>
+      </button>
+
+      <nav class="primary-nav" id="primary-nav" aria-label="Primary">
+        <a href="#features">Features</a>
+        <a href="#shortcuts">Shortcuts</a>
+        <a href="#download">Download</a>
+        <a class="nav-external" href="https://github.com/Co2Noss/Padrs" target="_blank" rel="noopener">
+          GitHub
+          <svg viewBox="0 0 16 16" aria-hidden="true" width="14" height="14"><path d="M6 2h8v8M14 2 5 11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top" aria-labelledby="hero-title">
+      <div class="hero-glow hero-glow-one" aria-hidden="true"></div>
+      <div class="hero-glow hero-glow-two" aria-hidden="true"></div>
+
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow hero-anim"><span class="eyebrow-dot" aria-hidden="true"></span>Native Windows rich text editor</p>
+          <h1 id="hero-title" class="hero-anim">A crisp, native <span class="text-accent">notepad</span> for Windows.</h1>
+          <p class="tagline hero-anim">Crisp, crate-friendly, and directly ties a notepad to Rust.</p>
+          <p class="hero-lead hero-anim">Padrs brings back the classic WordPad-style ribbon in a small, fast executable built with Rust and the Windows RichEdit control. No installer, no web view, no telemetry.</p>
+
+          <div class="cta-row hero-anim">
+            <a class="btn btn-primary" href="https://github.com/Co2Noss/Padrs/releases/latest" target="_blank" rel="noopener">
+              <svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4 19h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              Download for Windows
+            </a>
+            <a class="btn btn-secondary" href="https://github.com/Co2Noss/Padrs" target="_blank" rel="noopener">
+              <svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20"><path d="M9 19c-4 1.5-4-2-6-2m12 4v-3.5c0-1 .1-1.5-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1-.3-3.3 1.3a11.4 11.4 0 0 0-6 0C7 2.8 6 3.1 6 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4.6 9.5c0 4.6 2.7 5.7 5.5 6-.5.5-.6 1.1-.6 2V20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              View on GitHub
+            </a>
+          </div>
+
+          <ul class="pill-list hero-anim" aria-label="Project highlights">
+            <li class="pill">GPL-3.0-only</li>
+            <li class="pill">Free &amp; open source</li>
+            <li class="pill">No telemetry</li>
+            <li class="pill">Single portable .exe</li>
+          </ul>
+        </div>
+
+        <div class="hero-visual hero-anim">
+          <figure class="window-frame">
+            <div class="window-bar" aria-hidden="true">
+              <span class="window-dots"><i></i><i></i><i></i></span>
+              <span class="window-title">Padrs Demo.rtf - Padrs</span>
+              <span class="window-chip">Rust + Win32</span>
+            </div>
+            <img src="assets/padrs.png" alt="The Padrs editor on Windows showing the blue Home ribbon, an interactive ruler, and a document with an embedded Padrs logo picture." width="1104" height="771">
+          </figure>
+          <p class="visual-caption">Classic WordPad-style ribbon, a real ruler, and embedded pictures — in one small executable.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="features" aria-labelledby="features-title">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow">Features</p>
+          <h2 id="features-title">Everything you need for everyday writing.</h2>
+          <p class="section-lead">A focused set of tools that feel at home on Windows. No account, no cloud, no clutter.</p>
+        </div>
+
+        <div class="feature-grid">
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22"><rect x="3" y="4" width="18" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M3 9h18M8 9v11" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>
+            </div>
+            <h3>Familiar ribbon</h3>
+            <p>Classic blue WordPad-style <strong>File</strong>, <strong>Home</strong>, and <strong>View</strong> tabs plus a Help button. Real owner-draw buttons work with screen readers, UI Automation, and <kbd>Alt</kbd> shortcuts.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22"><path d="M5 7V5h14v2M12 5v14m-3 0h6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </div>
+            <h3>RTF &amp; plain text</h3>
+            <p>Opens and saves Rich Text Format and plain text. Fonts, sizes, colors, alignment, bullets, and pictures stay intact in RTF files.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22"><rect x="3" y="4" width="18" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="9" cy="10" r="1.7" fill="currentColor"/><path d="m4.5 18 5-5 3.5 3.5 3-3 4 4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </div>
+            <h3>Pictures, embedded properly</h3>
+            <p>Insert PNG, JPEG, or BMP images up to 16&nbsp;MB with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>I</kbd>. They are stored as standard RTF picture data, so they survive save and reopen.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 6h16M4 18h16M7 3v6M12 3v6M17 3v6M9 15l3 6 3-6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </div>
+            <h3>Ruler &amp; page margins</h3>
+            <p>Drag left-indent, first-line, and right-indent markers on the interactive ruler. Pick 0.5, 0.75, 1, or 1.25 inch margins from <strong>File &gt; Page Margins</strong>.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22"><path d="M6 3h9l4 4v14H6z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M9 12h6M9 16h6M9 8h3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+            </div>
+            <h3>Print Preview</h3>
+            <p>Open a modeless preview with Previous, Next, Print, and Close buttons plus a <em>Page X of Y</em> counter. Pages use your selected margin and the default printer paper.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </div>
+            <h3>Recent files</h3>
+            <p><strong>File &gt; Recent Files</strong> lists the last eight documents you opened or saved, newest first. The list stays on your PC in your local app data folder.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22"><rect x="3" y="4" width="18" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8 21h8M12 17v4M7 8h6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+            </div>
+            <h3>Native Windows polish</h3>
+            <p>Dark title bar in dark mode, PerMonitorV2 DPI awareness, remembered window size and position, command-line file opening, and drag-and-drop. Your old window setting migrates automatically.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22"><path d="M12 3 5 6v5c0 4.4 2.9 7.8 7 10 4.1-2.2 7-5.6 7-10V6z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="m9 12 2 2 4-4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </div>
+            <h3>Small, portable, private</h3>
+            <p>One executable, no installer, no ads, no network code, and no background service. Padrs only touches the files you choose and its own local settings.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="shortcuts" aria-labelledby="shortcuts-title">
+      <div class="container shortcuts-grid">
+        <div class="section-head shortcuts-head">
+          <p class="eyebrow">Shortcuts</p>
+          <h2 id="shortcuts-title">Keep your hands on the keyboard.</h2>
+          <p class="section-lead">Every common command is one chord away. Use <kbd>Alt</kbd>+<kbd>F</kbd> / <kbd>H</kbd> / <kbd>V</kbd> to jump between the ribbon tabs.</p>
+        </div>
+
+        <div class="table-wrap">
+          <table class="shortcut-table">
+            <caption class="sr-only">Padrs keyboard shortcuts</caption>
+            <thead>
+              <tr>
+                <th scope="col">Shortcut</th>
+                <th scope="col">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td><kbd>Ctrl</kbd>+<kbd>N</kbd></td><td>New document</td></tr>
+              <tr><td><kbd>Ctrl</kbd>+<kbd>O</kbd></td><td>Open</td></tr>
+              <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>Save</td></tr>
+              <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd></td><td>Save As</td></tr>
+              <tr><td><kbd>Ctrl</kbd>+<kbd>P</kbd></td><td>Print</td></tr>
+              <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd></td><td>Print Preview</td></tr>
+              <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>I</kbd></td><td>Insert Picture</td></tr>
+              <tr><td><kbd>F1</kbd></td><td>About Padrs</td></tr>
+              <tr><td><kbd>Alt</kbd>+<kbd>F</kbd> / <kbd>H</kbd> / <kbd>V</kbd></td><td>Open File menu / switch to Home / switch to View</td></tr>
+              <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd></td><td>Undo / Redo</td></tr>
+              <tr><td><kbd>Ctrl</kbd>+<kbd>X</kbd> / <kbd>C</kbd> / <kbd>V</kbd></td><td>Cut / Copy / Paste</td></tr>
+              <tr><td><kbd>Ctrl</kbd>+<kbd>A</kbd></td><td>Select all</td></tr>
+              <tr><td><kbd>Ctrl</kbd>+<kbd>F</kbd> / <kbd>Ctrl</kbd>+<kbd>H</kbd></td><td>Find / Replace</td></tr>
+              <tr><td><kbd>F3</kbd></td><td>Find next</td></tr>
+              <tr><td><kbd>Ctrl</kbd>+<kbd>B</kbd> / <kbd>I</kbd> / <kbd>U</kbd></td><td>Bold / Italic / Underline</td></tr>
+              <tr><td><kbd>Ctrl</kbd>+<kbd>L</kbd> / <kbd>E</kbd> / <kbd>R</kbd></td><td>Left / Center / Right align</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="download" aria-labelledby="download-title">
+      <div class="container">
+        <div class="download-panel">
+          <div class="download-copy">
+            <p class="eyebrow">Download</p>
+            <h2 id="download-title">Grab the latest Padrs release.</h2>
+            <p class="section-lead">Download <code>padrs.exe</code> from GitHub Releases and run it. No installer, no setup wizard, no extra runtime to install.</p>
+            <div class="cta-row">
+              <a class="btn btn-primary" href="https://github.com/Co2Noss/Padrs/releases/latest" target="_blank" rel="noopener">
+                <svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4 19h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                Download padrs.exe
+              </a>
+              <a class="btn btn-ghost" href="https://github.com/Co2Noss/Padrs/releases" target="_blank" rel="noopener">All releases</a>
+            </div>
+            <p class="security-note">
+              <svg viewBox="0 0 24 24" aria-hidden="true" width="18" height="18"><path d="M12 3 5 6v5c0 4.4 2.9 7.8 7 10 4.1-2.2 7-5.6 7-10V6z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="m9 12 2 2 4-4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span>Every release build is uploaded to VirusTotal by GitHub Actions. Scan links are posted in the workflow run summary and release notes. See <a href="https://github.com/Co2Noss/Padrs/releases" target="_blank" rel="noopener">GitHub Releases</a> for details.</span>
+            </p>
+          </div>
+
+          <aside class="requirements-card" aria-labelledby="requirements-title">
+            <h3 id="requirements-title">What you need</h3>
+            <ul class="check-list">
+              <li>Windows 10 or Windows 11 (x64)</li>
+              <li>No installer — just run <code>padrs.exe</code></li>
+              <li>No account, no telemetry, no background service</li>
+              <li>Free software under the GPL-3.0-only license</li>
+            </ul>
+            <div class="source-block">
+              <p class="source-label">Prefer to build from source?</p>
+              <pre><code>git clone https://github.com/Co2Noss/Padrs.git
+cd Padrs
+cargo build --release
+.\target\release\padrs.exe</code></pre>
+              <p class="source-note">Requires Rust stable with the MSVC toolchain and the Windows SDK.</p>
+            </div>
+          </aside>
+        </div>
+
+        <div class="limits-card" aria-labelledby="limits-title">
+          <div>
+            <p class="eyebrow">Good to know</p>
+            <h3 id="limits-title">Focused by design.</h3>
+          </div>
+          <ul class="limits-list">
+            <li><strong>RTF, not DOCX.</strong> Padrs reads and writes RTF and plain text, not Microsoft Word documents.</li>
+            <li><strong>Pictures:</strong> PNG, JPEG, and BMP up to 16&nbsp;MB, embedded in RTF files. Saving as <code>.txt</code> keeps only the text.</li>
+            <li><strong>Margins:</strong> four presets (0.5, 0.75, 1, and 1.25 inches). Custom margins and custom paper sizes are not included yet.</li>
+            <li><strong>Focused subset:</strong> a small, reliable WordPad-style editor — not a complete clone, with no macros, tables, or embedded objects.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <a class="brand" href="#top" aria-label="Back to top">
+          <img src="assets/padrs-logo.png" alt="" width="32" height="32">
+          <span>Padrs</span>
+        </a>
+        <p>A crisp, native Windows rich text editor built with Rust and the Windows RichEdit control.</p>
+      </div>
+      <nav class="footer-links" aria-label="Footer">
+        <a href="https://github.com/Co2Noss/Padrs" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/Co2Noss/Padrs/releases" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/Co2Noss/Padrs/issues" target="_blank" rel="noopener">Issues</a>
+        <a href="https://github.com/Co2Noss/Padrs/blob/main/LICENSE" target="_blank" rel="noopener">GPL-3.0 license</a>
+      </nav>
+      <div class="footer-meta">
+        <span>&copy; <span id="year">2026</span> Charles Yost and Padrs contributors.</span>
+        <span>Inspired by Microsoft's classic WordPad sample (MIT License).</span>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

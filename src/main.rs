@@ -230,6 +230,9 @@ struct App {
     ui_font: HFONT,
     ui_font_bold: HFONT,
     ui_font_small: HFONT,
+    button_bold_font: HFONT,
+    button_italic_font: HFONT,
+    button_underline_font: HFONT,
     hinst: HINSTANCE,
     custom_colors: [COLORREF; 16],
 }
@@ -447,6 +450,17 @@ unsafe fn msg_box(hwnd: HWND, text: &str, caption: &str, flags: u32) {
     let t = wide(text);
     let c = wide(caption);
     MessageBoxW(hwnd, t.as_ptr(), c.as_ptr(), flags);
+}
+
+unsafe fn delete_font_if_valid(font: HFONT) {
+    if !font.is_null() {
+        DeleteObject(font as HGDIOBJ);
+    }
+}
+
+unsafe extern "system" fn set_child_font(hwnd: HWND, lparam: LPARAM) -> i32 {
+    SendMessageW(hwnd, WM_SETFONT, lparam as WPARAM, 1);
+    1
 }
 
 unsafe fn create_font(
@@ -709,6 +723,10 @@ impl App {
         let ui_font = create_font("Segoe UI", dpi, 9.0, FW_NORMAL, false, false, false);
         let ui_font_bold = create_font("Segoe UI", dpi, 9.0, FW_BOLD, false, false, false);
         let ui_font_small = create_font("Segoe UI", dpi, 8.0, FW_NORMAL, false, false, false);
+        let button_bold_font = create_font("Segoe UI", dpi, 9.0, FW_BOLD, false, false, false);
+        let button_italic_font = create_font("Segoe UI", dpi, 9.0, FW_NORMAL, true, false, false);
+        let button_underline_font =
+            create_font("Segoe UI", dpi, 9.0, FW_NORMAL, false, true, false);
         let custom_colors = [
             0x000000, 0xFFFFFF, 0x808080, 0xC0C0C0, 0x000080, 0x008080, 0x008000, 0x808000,
             0x800000, 0x800080, 0x0000FF, 0x00FFFF, 0x00FF00, 0xFFFF00, 0xFF0000, 0xFF00FF,
@@ -738,6 +756,9 @@ impl App {
             ui_font,
             ui_font_bold,
             ui_font_small,
+            button_bold_font,
+            button_italic_font,
+            button_underline_font,
             hinst,
             custom_colors,
         }
@@ -1203,12 +1224,9 @@ impl App {
         ] {
             self.set_ui_font(h);
         }
-        let bold_font = create_font("Segoe UI", self.dpi, 9.0, FW_BOLD, false, false, false);
-        let italic_font = create_font("Segoe UI", self.dpi, 9.0, FW_NORMAL, true, false, false);
-        let underline_font = create_font("Segoe UI", self.dpi, 9.0, FW_NORMAL, false, true, false);
-        SendMessageW(b_btn, WM_SETFONT, bold_font as WPARAM, 1);
-        SendMessageW(i_btn, WM_SETFONT, italic_font as WPARAM, 1);
-        SendMessageW(u_btn, WM_SETFONT, underline_font as WPARAM, 1);
+        SendMessageW(b_btn, WM_SETFONT, self.button_bold_font as WPARAM, 1);
+        SendMessageW(i_btn, WM_SETFONT, self.button_italic_font as WPARAM, 1);
+        SendMessageW(u_btn, WM_SETFONT, self.button_underline_font as WPARAM, 1);
 
         let status_name = wide("msctls_statusbar32");
         self.status = CreateWindowExW(
@@ -1847,14 +1865,75 @@ impl App {
         SetFocus(self.edit);
     }
 
+    unsafe fn release_fonts(&mut self) {
+        for font in [
+            self.ui_font,
+            self.ui_font_bold,
+            self.ui_font_small,
+            self.button_bold_font,
+            self.button_italic_font,
+            self.button_underline_font,
+        ] {
+            delete_font_if_valid(font);
+        }
+        self.ui_font = null_mut();
+        self.ui_font_bold = null_mut();
+        self.ui_font_small = null_mut();
+        self.button_bold_font = null_mut();
+        self.button_italic_font = null_mut();
+        self.button_underline_font = null_mut();
+    }
+
     unsafe fn apply_dpi(&mut self, dpi: u32) {
         if dpi == self.dpi || dpi < 96 {
             return;
         }
+        let new_ui_font = create_font("Segoe UI", dpi, 9.0, FW_NORMAL, false, false, false);
+        let new_ui_font_bold = create_font("Segoe UI", dpi, 9.0, FW_BOLD, false, false, false);
+        let new_ui_font_small = create_font("Segoe UI", dpi, 8.0, FW_NORMAL, false, false, false);
+        let new_button_bold_font = create_font("Segoe UI", dpi, 9.0, FW_BOLD, false, false, false);
+        let new_button_italic_font =
+            create_font("Segoe UI", dpi, 9.0, FW_NORMAL, true, false, false);
+        let new_button_underline_font =
+            create_font("Segoe UI", dpi, 9.0, FW_NORMAL, false, true, false);
+        if [
+            new_ui_font,
+            new_ui_font_bold,
+            new_ui_font_small,
+            new_button_bold_font,
+            new_button_italic_font,
+            new_button_underline_font,
+        ]
+        .iter()
+        .any(|font| font.is_null())
+        {
+            for font in [
+                new_ui_font,
+                new_ui_font_bold,
+                new_ui_font_small,
+                new_button_bold_font,
+                new_button_italic_font,
+                new_button_underline_font,
+            ] {
+                delete_font_if_valid(font);
+            }
+            return;
+        }
+
+        let old_ui_font = self.ui_font;
+        let old_ui_font_bold = self.ui_font_bold;
+        let old_ui_font_small = self.ui_font_small;
+        let old_button_bold_font = self.button_bold_font;
+        let old_button_italic_font = self.button_italic_font;
+        let old_button_underline_font = self.button_underline_font;
+
         self.dpi = dpi;
-        self.ui_font = create_font("Segoe UI", dpi, 9.0, FW_NORMAL, false, false, false);
-        self.ui_font_bold = create_font("Segoe UI", dpi, 9.0, FW_BOLD, false, false, false);
-        self.ui_font_small = create_font("Segoe UI", dpi, 8.0, FW_NORMAL, false, false, false);
+        self.ui_font = new_ui_font;
+        self.ui_font_bold = new_ui_font_bold;
+        self.ui_font_small = new_ui_font_small;
+        self.button_bold_font = new_button_bold_font;
+        self.button_italic_font = new_button_italic_font;
+        self.button_underline_font = new_button_underline_font;
         self.reposition_controls();
         for id in [
             IDC_RIBBON_PASTE,
@@ -1890,16 +1969,26 @@ impl App {
         let i = GetDlgItem(self.main, IDC_BTN_ITALIC as i32);
         let u = GetDlgItem(self.main, IDC_BTN_UNDERLINE as i32);
         if !b.is_null() {
-            let f = create_font("Segoe UI", dpi, 9.0, FW_BOLD, false, false, false);
-            SendMessageW(b, WM_SETFONT, f as WPARAM, 1);
+            SendMessageW(b, WM_SETFONT, self.button_bold_font as WPARAM, 1);
         }
         if !i.is_null() {
-            let f = create_font("Segoe UI", dpi, 9.0, FW_NORMAL, true, false, false);
-            SendMessageW(i, WM_SETFONT, f as WPARAM, 1);
+            SendMessageW(i, WM_SETFONT, self.button_italic_font as WPARAM, 1);
         }
         if !u.is_null() {
-            let f = create_font("Segoe UI", dpi, 9.0, FW_NORMAL, false, true, false);
-            SendMessageW(u, WM_SETFONT, f as WPARAM, 1);
+            SendMessageW(u, WM_SETFONT, self.button_underline_font as WPARAM, 1);
+        }
+        if !self.find_hwnd.is_null() && IsWindow(self.find_hwnd) != 0 {
+            EnumChildWindows(self.find_hwnd, Some(set_child_font), self.ui_font as LPARAM);
+        }
+        for font in [
+            old_ui_font,
+            old_ui_font_bold,
+            old_ui_font_small,
+            old_button_bold_font,
+            old_button_italic_font,
+            old_button_underline_font,
+        ] {
+            delete_font_if_valid(font);
         }
         if !self.ruler.is_null() {
             ruler::set_dpi(self.ruler, dpi);
@@ -2033,6 +2122,7 @@ impl App {
                 0
             }
             WM_DESTROY => {
+                self.release_fonts();
                 PostQuitMessage(0);
                 0
             }
@@ -3478,6 +3568,14 @@ unsafe fn save_text(edit: HWND, path: &Path) -> Result<(), String> {
     let n = GetWindowTextW(edit, buf.as_mut_ptr(), len as i32 + 1).max(0) as usize;
     let text = String::from_utf16_lossy(&buf[..n]);
     fs::write(path, text.as_bytes()).map_err(|e| e.to_string())
+}
+
+impl Drop for App {
+    fn drop(&mut self) {
+        unsafe {
+            self.release_fonts();
+        }
+    }
 }
 
 unsafe fn run() {

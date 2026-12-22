@@ -14,6 +14,7 @@
   <a href="https://github.com/Co2Noss/Padrs/actions/workflows/windows-build.yml"><img alt="Windows CI" src="https://github.com/Co2Noss/Padrs/actions/workflows/windows-build.yml/badge.svg"></a>
   <a href="https://github.com/Co2Noss/Padrs/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Co2Noss/Padrs"></a>
   <a href="LICENSE"><img alt="License: GPL-3.0-only" src="https://img.shields.io/badge/license-GPL--3.0--only-blue"></a>
+  <a href="https://co2noss.github.io/Padrs/"><img alt="Website" src="https://img.shields.io/badge/website-Padrs-ff7a2f"></a>
 </p>
 
 Padrs is a small, native rich text editor for Windows. It uses the Windows RichEdit control and a classic WordPad-style ribbon, packaged as one portable executable with no installer, ads, or telemetry.
@@ -26,9 +27,15 @@ Padrs joins **pad** (notepad) with **Rust** and the language's crate culture. It
 
 ## 📥 Download
 
-Ready-to-run builds are attached to [GitHub Releases](https://github.com/Co2Noss/Padrs/releases). Download `padrs.exe` from the latest release and run it; no installer is needed.
+Ready-to-run builds are attached to [GitHub Releases](https://github.com/Co2Noss/Padrs/releases). Download `padrs.exe` from the latest release and run it; no installer is needed. Visit the [Padrs website](https://co2noss.github.io/Padrs/) for a visual tour, shortcuts, and download links.
 
 The [Windows build workflow](.github/workflows/windows-build.yml) builds, tests, and attaches `padrs.exe` on every push and pull request. On each push to `main`, it reads the version from `Cargo.toml` and publishes a GitHub release titled `Padrs v<version>` (for example `Padrs v0.1.0` with tag `v0.1.0`) when that tag does not already exist.
+
+### VirusTotal scan
+
+On every push to `main`, the release job also uploads the newly built `padrs.exe` to [VirusTotal](https://www.virustotal.com/) through the VirusTotal API v3 and waits for the analysis to finish. The scan result and the report link (`https://www.virustotal.com/gui/file/<sha256>`) are written to the workflow run's Summary. The same link is appended to the GitHub release notes the first time a release is scanned.
+
+The scan uses the `VT_API_KEY` repository secret, which must contain a VirusTotal API key. The key is passed through an environment variable and is never printed. If the secret is missing or empty, the step prints a warning and skips the scan without failing the build. A clean VirusTotal result is not a guarantee that the file is safe; you can review the source and build the executable yourself.
 
 ## ✨ Features
 
@@ -136,7 +143,10 @@ The release profile uses `opt-level = "s"`, LTO, symbol stripping, and `panic = 
 ## 🗂️ Project structure
 
 ```text
-.github/workflows/windows-build.yml  CI: fmt, clippy, tests, release build, artifact, GitHub release
+.github/workflows/windows-build.yml  CI: fmt, clippy, tests, release build, artifact, GitHub release, VirusTotal scan
+.github/workflows/pages.yml  Deploys the site/ folder to GitHub Pages
+site/                      Static Padrs landing website
+scripts/virustotal.ps1     Uploads padrs.exe to VirusTotal and writes the report link
 Cargo.toml, Cargo.lock     Package metadata and locked dependencies
 build.rs                   Compiles the icon with rc.exe and embeds the manifest and version info
 app.manifest               Common Controls v6 and PerMonitorV2 DPI awareness
@@ -148,7 +158,7 @@ src/main.rs                Entry point, Win32 UI, ribbon, dialogs, file, ruler s
 src/app_core.rs            Pure helper logic (window settings, formats, text decoding, recent files) with 16 unit tests
 src/ruler.rs               Interactive ruler control with indent markers
 src/preview.rs             Modeless Print Preview window
-src/image.rs               Insert Picture dialog and RTF \pict streaming
+src/image.rs               Insert Picture dialog, image validation, and RTF \pict streaming with 8 unit tests
 src/richedit.rs            RichEdit 4.1 constants and structures
 ```
 
@@ -175,7 +185,7 @@ cargo test --locked
 cargo build --release --locked
 ```
 
-These are the same checks the GitHub Actions Windows workflow runs. It also uploads `target/release/padrs.exe` as the `padrs-windows-x64` artifact.
+These are the same checks the GitHub Actions Windows workflow runs. It also uploads `target/release/padrs.exe` as the `padrs-windows-x64` artifact and submits the release build to VirusTotal on pushes to `main`.
 
 ## License
 
