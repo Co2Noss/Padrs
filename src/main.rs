@@ -1,8 +1,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod app_core;
+mod image;
+mod preview;
 mod richedit;
+mod ruler;
 
+use app_core::{DocKind, WindowSetting};
 use richedit::*;
+use ruler::{RulerMetrics, RULER_CHANGED, RULER_ID};
 use std::collections::BTreeSet;
 use std::ffi::c_void;
 use std::fs;
@@ -14,25 +20,28 @@ use windows_sys::Win32::Foundation::{
     COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, SYSTEMTIME, WPARAM,
 };
 use windows_sys::Win32::Globalization::{MultiByteToWideChar, CP_ACP};
+use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
 use windows_sys::Win32::Graphics::Gdi::{
-    BeginPaint, ClientToScreen, CreateFontW, CreatePen, CreateSolidBrush, DeleteDC, DeleteObject, DrawTextW,
-    Ellipse, EndPaint, EnumFontFamiliesExW, FillRect, GetDC, GetDeviceCaps, GetMonitorInfoW,
-    GetSysColorBrush, InvalidateRect, MonitorFromRect, ReleaseDC, SelectObject, SetBkMode,
-    SetTextColor, UpdateWindow, HDC, HFONT, HGDIOBJ, MONITORINFO, PAINTSTRUCT, TEXTMETRICW,
-    CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, COLOR_BTNFACE, DEFAULT_CHARSET, DEFAULT_PITCH,
-    DT_CENTER, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, FF_DONTCARE, FW_BOLD, FW_NORMAL, HORZRES,
-    LOGFONTW, LOGPIXELSX, LOGPIXELSY, MONITOR_DEFAULTTONULL, OUT_DEFAULT_PRECIS, PS_SOLID,
-    TRANSPARENT, VERTRES,
+    BeginPaint, ClientToScreen, CreateFontW, CreatePen, CreateSolidBrush, DeleteDC, DeleteObject,
+    DrawFocusRect, DrawTextW, Ellipse, EndPaint, EnumFontFamiliesExW, FillRect, GetDC,
+    GetDeviceCaps, GetMonitorInfoW, GetSysColorBrush, InvalidateRect, MonitorFromRect, ReleaseDC,
+    SelectObject, SetBkMode, SetTextColor, UpdateWindow, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS,
+    COLOR_BTNFACE, DEFAULT_CHARSET, DEFAULT_PITCH, DT_CENTER, DT_NOPREFIX, DT_SINGLELINE,
+    DT_VCENTER, FF_DONTCARE, FW_BOLD, FW_NORMAL, HDC, HFONT, HGDIOBJ, HORZRES, LOGFONTW,
+    LOGPIXELSX, LOGPIXELSY, MONITORINFO, MONITOR_DEFAULTTONULL, OUT_DEFAULT_PRECIS, PAINTSTRUCT,
+    PS_SOLID, TEXTMETRICW, TRANSPARENT, VERTRES,
 };
 use windows_sys::Win32::Storage::Xps::{EndDoc, EndPage, StartDocW, StartPage, DOCINFOW};
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, LoadLibraryW};
 use windows_sys::Win32::System::Ole::OleInitialize;
-use windows_sys::Win32::UI::Controls::Dialogs::*;
+use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
+use windows_sys::Win32::UI::Controls::Dialogs::*;
 use windows_sys::Win32::UI::Controls::{
     InitCommonControlsEx, ShowScrollBar, BST_CHECKED, BST_UNCHECKED, ICC_STANDARD_CLASSES,
     INITCOMMONCONTROLSEX, NMHDR, SBARS_SIZEGRIP, SB_SETPARTS, SB_SETTEXTW,
 };
+use windows_sys::Win32::UI::Controls::{DRAWITEMSTRUCT, ODS_FOCUS, ODS_SELECTED};
 use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows_sys::Win32::UI::Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, HDROP};
@@ -49,6 +58,7 @@ const ID_FILE_SAVE: u32 = 103;
 const ID_FILE_SAVE_AS: u32 = 104;
 const ID_FILE_PRINT: u32 = 105;
 const ID_FILE_EXIT: u32 = 106;
+const ID_FILE_PRINT_PREVIEW: u32 = 107;
 
 const ID_EDIT_UNDO: u32 = 201;
 const ID_EDIT_REDO: u32 = 202;
@@ -67,6 +77,7 @@ const ID_VIEW_ZOOM_125: u32 = 303;
 const ID_VIEW_ZOOM_150: u32 = 304;
 
 const ID_INSERT_DATETIME: u32 = 401;
+const ID_INSERT_PICTURE: u32 = 511;
 
 const ID_FORMAT_FONT: u32 = 501;
 const ID_FORMAT_COLOR: u32 = 502;
@@ -80,6 +91,20 @@ const ID_PARA_RIGHT: u32 = 509;
 const ID_INSERT_BULLET: u32 = 510;
 
 const ID_HELP_ABOUT: u32 = 601;
+
+// Page margins and recent files.
+const ID_MARGIN_BASE: u32 = 720;
+const ID_RECENT_BASE: u32 = 760;
+const ID_RECENT_CLEAR: u32 = 758;
+const RECENT_MAX: usize = 8;
+const MARGIN_OPTIONS: [i32; 4] = [720, 1080, 1440, 1800];
+const DEFAULT_PAGE_MARGIN: i32 = 720;
+const PAGE_WIDTH_TWIPS: i32 = 12240;
+
+// Accessibility tab and help buttons.
+const ID_TAB_FILE: u32 = 901;
+const ID_TAB_HOME: u32 = 902;
+const ID_TAB_VIEW: u32 = 903;
 
 // Toolbar controls.
 const IDC_TOOL_NEW: u32 = 1001;
@@ -108,8 +133,14 @@ const IDC_BTN_ZOOM_150: u32 = 1038;
 const IDC_RIBBON_PASTE: u32 = 1039;
 const IDC_RIBBON_CUT: u32 = 1040;
 const IDC_RIBBON_COPY: u32 = 1041;
+const IDC_BTN_PICTURE: u32 = 1042;
+const IDC_BTN_PREVIEW: u32 = 1043;
+const IDC_TAB_FILE: u32 = 1050;
+const IDC_TAB_HOME: u32 = 1051;
+const IDC_TAB_VIEW: u32 = 1052;
+const IDC_HELP_BTN: u32 = 1053;
 
-const HOME_CONTROL_IDS: [u32; 19] = [
+const HOME_CONTROL_IDS: [u32; 20] = [
     IDC_RIBBON_PASTE,
     IDC_RIBBON_CUT,
     IDC_RIBBON_COPY,
@@ -126,15 +157,17 @@ const HOME_CONTROL_IDS: [u32; 19] = [
     IDC_BTN_CENTER,
     IDC_BTN_RIGHT,
     IDC_BTN_DATETIME,
+    IDC_BTN_PICTURE,
     IDC_BTN_FIND,
     IDC_BTN_REPLACE,
     IDC_BTN_SELECT_ALL,
 ];
-const VIEW_CONTROL_IDS: [u32; 4] = [
+const VIEW_CONTROL_IDS: [u32; 5] = [
     IDC_BTN_WRAP,
     IDC_BTN_ZOOM_100,
     IDC_BTN_ZOOM_125,
     IDC_BTN_ZOOM_150,
+    IDC_BTN_PREVIEW,
 ];
 
 // Classic WordPad ribbon colors.
@@ -188,6 +221,9 @@ struct App {
     word_wrap: bool,
     zoom: u32,
     tab: u8,
+    ruler: HWND,
+    page_margin: i32,
+    recent: Vec<String>,
     updating: bool,
     last_find: Vec<u16>,
     dpi: u32,
@@ -215,18 +251,7 @@ const fn rgb(r: u8, g: u8, b: u8) -> COLORREF {
     (r as u32) | ((g as u32) << 8) | ((b as u32) << 16)
 }
 
-fn point_in(rc: &RECT, x: i32, y: i32) -> bool {
-    x >= rc.left && x < rc.right && y >= rc.top && y < rc.bottom
-}
-
-unsafe fn fill_box(
-    hdc: HDC,
-    left: i32,
-    top: i32,
-    right: i32,
-    bottom: i32,
-    color: COLORREF,
-) {
+unsafe fn fill_box(hdc: HDC, left: i32, top: i32, right: i32, bottom: i32, color: COLORREF) {
     if right <= left || bottom <= top {
         return;
     }
@@ -241,6 +266,7 @@ unsafe fn fill_box(
     DeleteObject(brush as HGDIOBJ);
 }
 
+#[allow(clippy::too_many_arguments)]
 unsafe fn draw_label(
     hdc: HDC,
     text: &str,
@@ -271,15 +297,6 @@ unsafe fn draw_label(
     SelectObject(hdc, old_font);
 }
 
-#[derive(Clone, Copy)]
-struct SavedWindowPos {
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
-    maximized: bool,
-}
-
 fn config_dir() -> Option<PathBuf> {
     std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
@@ -287,23 +304,60 @@ fn config_dir() -> Option<PathBuf> {
         .map(|dir| dir.join("Padrs"))
 }
 
-unsafe fn load_window_position() -> Option<SavedWindowPos> {
-    let dir = config_dir()?;
-    let text = fs::read_to_string(dir.join("window.txt")).ok()?;
-    let mut parts = text.split_whitespace();
-    let x: i32 = parts.next()?.parse().ok()?;
-    let y: i32 = parts.next()?.parse().ok()?;
-    let width: i32 = parts.next()?.parse().ok()?;
-    let height: i32 = parts.next()?.parse().ok()?;
-    let maximized = parts.next().map(|v| v == "1").unwrap_or(false);
-    if width < 320 || height < 200 {
-        return None;
+fn recent_path() -> Option<PathBuf> {
+    config_dir().map(|dir| dir.join("recent.txt"))
+}
+
+fn load_recent_files() -> Vec<String> {
+    let Some(path) = recent_path() else {
+        return Vec::new();
+    };
+    let Ok(text) = fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    let lines: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    let mut result: Vec<String> = Vec::new();
+    for line in lines.iter().rev() {
+        result = app_core::normalize_recent_files(&result, line, RECENT_MAX);
     }
+    result
+}
+
+fn save_recent_files(recent: &[String]) {
+    let Some(dir) = config_dir() else {
+        return;
+    };
+    if fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    let mut text = String::new();
+    for path in recent {
+        text.push_str(path);
+        text.push('\n');
+    }
+    let _ = fs::write(dir.join("recent.txt"), text);
+}
+
+fn read_window_setting(dir: &Path) -> Option<WindowSetting> {
+    let text = fs::read_to_string(dir.join("window.txt")).ok()?;
+    app_core::parse_window_setting(&text)
+}
+
+unsafe fn load_window_position() -> Option<WindowSetting> {
+    let dir = config_dir()?;
+    let setting = read_window_setting(&dir).or_else(|| {
+        dir.parent()
+            .and_then(|base| read_window_setting(&base.join("WordPadRust")))
+    })?;
     let rect = RECT {
-        left: x,
-        top: y,
-        right: x.saturating_add(width),
-        bottom: y.saturating_add(height),
+        left: setting.x,
+        top: setting.y,
+        right: setting.x.saturating_add(setting.width),
+        bottom: setting.y.saturating_add(setting.height),
     };
     let monitor = MonitorFromRect(&rect, MONITOR_DEFAULTTONULL);
     if monitor.is_null() {
@@ -315,18 +369,19 @@ unsafe fn load_window_position() -> Option<SavedWindowPos> {
         return None;
     }
     let work = info.rcWork;
-    let visible_w = rect.right.min(work.right) - rect.left.max(work.left);
-    let visible_h = rect.bottom.min(work.bottom) - rect.top.max(work.top);
-    if visible_w < 120 || visible_h < 60 {
+    if !app_core::rect_visible_on_work_area(
+        setting.x,
+        setting.y,
+        setting.width,
+        setting.height,
+        work.left,
+        work.top,
+        work.right,
+        work.bottom,
+    ) {
         return None;
     }
-    Some(SavedWindowPos {
-        x,
-        y,
-        width,
-        height,
-        maximized,
-    })
+    Some(setting)
 }
 
 unsafe fn save_window_position(hwnd: HWND) {
@@ -338,23 +393,54 @@ unsafe fn save_window_position(hwnd: HWND) {
     let rect = wp.rcNormalPosition;
     let width = (rect.right - rect.left).max(1);
     let height = (rect.bottom - rect.top).max(1);
-    let maximized = wp.showCmd == SW_SHOWMAXIMIZED as u32
-        || (wp.flags & WPF_RESTORETOMAXIMIZED) != 0;
+    let maximized =
+        wp.showCmd == SW_SHOWMAXIMIZED as u32 || (wp.flags & WPF_RESTORETOMAXIMIZED) != 0;
     let Some(dir) = config_dir() else {
         return;
     };
     if fs::create_dir_all(&dir).is_err() {
         return;
     }
-    let text = format!(
-        "{} {} {} {} {}\n",
-        rect.left,
-        rect.top,
+    let setting = WindowSetting {
+        x: rect.left,
+        y: rect.top,
         width,
         height,
-        if maximized { 1 } else { 0 }
+        maximized,
+    };
+    let _ = fs::write(
+        dir.join("window.txt"),
+        app_core::format_window_setting(&setting),
     );
-    let _ = fs::write(dir.join("window.txt"), text);
+}
+
+fn windows_dark_mode() -> bool {
+    let key = wide("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
+    let value = wide("AppsUseLightTheme");
+    let mut data: u32 = 1;
+    let mut size = size_of::<u32>() as u32;
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            value.as_ptr(),
+            RRF_RT_REG_DWORD,
+            null_mut(),
+            &mut data as *mut _ as *mut c_void,
+            &mut size,
+        )
+    };
+    status == 0 && data == 0
+}
+
+unsafe fn apply_title_bar_theme(hwnd: HWND) {
+    let dark: i32 = if windows_dark_mode() { 1 } else { 0 };
+    let _ = DwmSetWindowAttribute(
+        hwnd,
+        20,
+        &dark as *const i32 as *const c_void,
+        size_of::<i32>() as u32,
+    );
 }
 
 unsafe fn msg_box(hwnd: HWND, text: &str, caption: &str, flags: u32) {
@@ -401,7 +487,12 @@ unsafe fn add_sep(menu: HMENU) {
     AppendMenuW(menu, MF_SEPARATOR, 0, null());
 }
 
-unsafe fn build_file_menu() -> HMENU {
+unsafe fn add_sub(menu: HMENU, label: &str, sub: HMENU) {
+    let w = wide(label);
+    AppendMenuW(menu, MF_POPUP, sub as usize, w.as_ptr());
+}
+
+unsafe fn build_file_menu(app: &App) -> HMENU {
     let menu = CreatePopupMenu();
     add_item(menu, ID_FILE_NEW, "&New\tCtrl+N");
     add_item(menu, ID_FILE_OPEN, "&Open...\tCtrl+O");
@@ -409,6 +500,40 @@ unsafe fn build_file_menu() -> HMENU {
     add_item(menu, ID_FILE_SAVE_AS, "Save &As...\tCtrl+Shift+S");
     add_sep(menu);
     add_item(menu, ID_FILE_PRINT, "&Print...\tCtrl+P");
+    add_item(
+        menu,
+        ID_FILE_PRINT_PREVIEW,
+        "Print Pre&view...\tCtrl+Shift+P",
+    );
+    add_sep(menu);
+
+    let margins = CreatePopupMenu();
+    for (i, label) in ["0.5 inch", "0.75 inch", "1 inch", "1.25 inch"]
+        .iter()
+        .enumerate()
+    {
+        let id = ID_MARGIN_BASE + i as u32;
+        add_item(margins, id, label);
+        if app.page_margin == MARGIN_OPTIONS[i] {
+            CheckMenuItem(margins, id, MF_BYCOMMAND | MF_CHECKED);
+        }
+    }
+    add_sub(menu, "Page &Margins", margins);
+
+    let recent = CreatePopupMenu();
+    if app.recent.is_empty() {
+        let w = wide("No recent files");
+        AppendMenuW(recent, MF_STRING | MF_GRAYED, 0, w.as_ptr());
+    } else {
+        for (i, path) in app.recent.iter().enumerate() {
+            let label = format!("&{} {}", i + 1, path);
+            add_item(recent, ID_RECENT_BASE + i as u32, &label);
+        }
+        add_sep(recent);
+        add_item(recent, ID_RECENT_CLEAR, "&Clear recent files");
+    }
+    add_sub(menu, "Recent &Files", recent);
+
     add_sep(menu);
     add_item(menu, ID_HELP_ABOUT, "&About Padrs");
     add_sep(menu);
@@ -430,6 +555,10 @@ unsafe fn build_accel() -> HACCEL {
     add(b'S' as u16, FCONTROL, ID_FILE_SAVE);
     add(b'S' as u16, FCONTROL | FSHIFT, ID_FILE_SAVE_AS);
     add(b'P' as u16, FCONTROL, ID_FILE_PRINT);
+    add(b'P' as u16, FCONTROL | FSHIFT, ID_FILE_PRINT_PREVIEW);
+    add(b'F' as u16, FALT, ID_TAB_FILE);
+    add(b'H' as u16, FALT, ID_TAB_HOME);
+    add(b'V' as u16, FALT, ID_TAB_VIEW);
     add(b'F' as u16, FCONTROL, ID_EDIT_FIND);
     add(b'H' as u16, FCONTROL, ID_EDIT_REPLACE);
     add(0x72, 0, ID_EDIT_FIND_NEXT); // F3
@@ -439,10 +568,13 @@ unsafe fn build_accel() -> HACCEL {
     add(b'L' as u16, FCONTROL, ID_PARA_LEFT);
     add(b'E' as u16, FCONTROL, ID_PARA_CENTER);
     add(b'R' as u16, FCONTROL, ID_PARA_RIGHT);
+    add(b'I' as u16, FCONTROL | FSHIFT, ID_INSERT_PICTURE);
+    add(0x70, 0, ID_HELP_ABOUT); // F1
     CreateAcceleratorTableW(a.as_ptr(), a.len() as i32)
 }
 
 unsafe fn register_classes(hinst: HINSTANCE) {
+    #[allow(clippy::manual_dangling_ptr)]
     let app_icon = 1 as *const u16;
     let big = LoadImageW(
         hinst,
@@ -499,6 +631,8 @@ unsafe fn register_classes(hinst: HINSTANCE) {
         hIconSm: icon_sm,
     };
     RegisterClassExW(&wc_find);
+    ruler::register_ruler_class(hinst, cursor);
+    preview::register_preview_class(hinst, cursor);
 }
 
 unsafe extern "system" fn main_wndproc(
@@ -595,6 +729,9 @@ impl App {
             word_wrap: true,
             zoom: 100,
             tab: 0,
+            ruler: null_mut(),
+            page_margin: DEFAULT_PAGE_MARGIN,
+            recent: load_recent_files(),
             updating: false,
             last_find: Vec::new(),
             dpi,
@@ -610,6 +747,7 @@ impl App {
         scale_for(px, self.dpi)
     }
 
+    #[allow(clippy::too_many_arguments)]
     unsafe fn child(
         &self,
         parent: HWND,
@@ -699,11 +837,25 @@ impl App {
             (RE_ENM_CHANGE | RE_ENM_SELCHANGE) as LPARAM,
         );
 
-                let base = WS_CHILD | WS_VISIBLE | WS_TABSTOP;
+        let base = WS_CHILD | WS_VISIBLE | WS_TABSTOP;
         let push_style = base | (BS_PUSHBUTTON as u32);
         let toggle_style = base | (BS_AUTOCHECKBOX as u32) | (BS_PUSHLIKE as u32);
         let hidden_base = WS_CHILD | WS_TABSTOP;
+        let hidden_push = hidden_base | (BS_PUSHBUTTON as u32);
         let hidden_toggle = hidden_base | (BS_AUTOCHECKBOX as u32) | (BS_PUSHLIKE as u32);
+
+        // Real buttons keep the custom-drawn tabs and help button keyboard and
+        // screen-reader accessible.
+        let tab_style = WS_CHILD | WS_VISIBLE | WS_TABSTOP | (BS_OWNERDRAW as u32);
+        for (id, text) in [
+            (IDC_TAB_FILE, "File"),
+            (IDC_TAB_HOME, "Home"),
+            (IDC_TAB_VIEW, "View"),
+            (IDC_HELP_BTN, "Help"),
+        ] {
+            self.child(self.main, "BUTTON", text, tab_style, 0, 0, 0, 0, 0, id);
+        }
+        self.ruler = ruler::create_ruler(self.main, self.hinst, RULER_ID, self.dpi);
 
         let y1 = self.scale(44);
         let y2 = self.scale(76);
@@ -898,6 +1050,18 @@ impl App {
         );
 
         // Insert group.
+        let picture_btn = self.child(
+            self.main,
+            "BUTTON",
+            "Picture",
+            push_style,
+            0,
+            self.scale(620),
+            y1,
+            self.scale(110),
+            btn_h,
+            IDC_BTN_PICTURE,
+        );
         let datetime_btn = self.child(
             self.main,
             "BUTTON",
@@ -905,9 +1069,9 @@ impl App {
             push_style,
             0,
             self.scale(620),
-            self.scale(48),
-            self.scale(108),
-            self.scale(32),
+            y2,
+            self.scale(110),
+            btn_h,
             IDC_BTN_DATETIME,
         );
 
@@ -998,6 +1162,18 @@ impl App {
             self.scale(32),
             IDC_BTN_ZOOM_150,
         );
+        let preview_btn = self.child(
+            self.main,
+            "BUTTON",
+            "Print Preview",
+            hidden_push,
+            0,
+            self.scale(460),
+            self.scale(46),
+            self.scale(104),
+            self.scale(32),
+            IDC_BTN_PREVIEW,
+        );
         for h in [
             paste_btn,
             cut_btn,
@@ -1014,6 +1190,7 @@ impl App {
             left_btn,
             center_btn,
             right_btn,
+            picture_btn,
             datetime_btn,
             find_btn,
             replace_btn,
@@ -1022,13 +1199,13 @@ impl App {
             zoom100_btn,
             zoom125_btn,
             zoom150_btn,
+            preview_btn,
         ] {
             self.set_ui_font(h);
         }
         let bold_font = create_font("Segoe UI", self.dpi, 9.0, FW_BOLD, false, false, false);
         let italic_font = create_font("Segoe UI", self.dpi, 9.0, FW_NORMAL, true, false, false);
-        let underline_font =
-            create_font("Segoe UI", self.dpi, 9.0, FW_NORMAL, false, true, false);
+        let underline_font = create_font("Segoe UI", self.dpi, 9.0, FW_NORMAL, false, true, false);
         SendMessageW(b_btn, WM_SETFONT, bold_font as WPARAM, 1);
         SendMessageW(i_btn, WM_SETFONT, italic_font as WPARAM, 1);
         SendMessageW(u_btn, WM_SETFONT, underline_font as WPARAM, 1);
@@ -1076,8 +1253,8 @@ impl App {
             SendMessageW(self.font_combo, CB_ADDSTRING, 0, w.as_ptr() as LPARAM);
         }
         for size in [
-            "8", "9", "10", "11", "12", "14", "16", "18", "20", "22", "24", "26", "28", "36",
-            "48", "72",
+            "8", "9", "10", "11", "12", "14", "16", "18", "20", "22", "24", "26", "28", "36", "48",
+            "72",
         ] {
             let w = wide(size);
             SendMessageW(self.size_combo, CB_ADDSTRING, 0, w.as_ptr() as LPARAM);
@@ -1111,21 +1288,44 @@ impl App {
         let mut rc: RECT = zeroed();
         GetClientRect(self.main, &mut rc);
         let w = rc.right.max(0);
-        let h = rc.bottom.max(0);
+        let client_h = rc.bottom.max(0);
         let ribbon_h = self.ribbon_height();
+        let ruler_h = self.scale(26);
         let status_h = self.scale(26);
-        let edit_h = (h - ribbon_h - status_h).max(0);
-        MoveWindow(self.edit, 0, ribbon_h, w, edit_h, 1);
+        let edit_h = (client_h - ribbon_h - ruler_h - status_h).max(0);
+        if !self.ruler.is_null() {
+            MoveWindow(self.ruler, 0, ribbon_h, w, ruler_h, 1);
+        }
+        MoveWindow(self.edit, 0, ribbon_h + ruler_h, w, edit_h, 1);
+
+        let th = self.tab_strip_h();
+        for (id, left, width) in [
+            (IDC_TAB_FILE, 6, 62),
+            (IDC_TAB_HOME, 72, 76),
+            (IDC_TAB_VIEW, 152, 74),
+        ] {
+            let h = GetDlgItem(self.main, id as i32);
+            if !h.is_null() {
+                MoveWindow(
+                    h,
+                    self.scale(left),
+                    self.scale(4),
+                    self.scale(width),
+                    th - self.scale(4),
+                    1,
+                );
+            }
+        }
+        let help = GetDlgItem(self.main, IDC_HELP_BTN as i32);
+        if !help.is_null() {
+            let hs = self.scale(24);
+            MoveWindow(help, (w - self.scale(38)).max(0), self.scale(5), hs, hs, 1);
+        }
 
         if !self.status.is_null() {
             SendMessageW(self.status, WM_SIZE, 0, 0);
             let parts = [w * 55 / 100, w * 80 / 100, -1];
-            SendMessageW(
-                self.status,
-                SB_SETPARTS,
-                3,
-                parts.as_ptr() as LPARAM,
-            );
+            SendMessageW(self.status, SB_SETPARTS, 3, parts.as_ptr() as LPARAM);
         }
         self.refresh_status();
     }
@@ -1138,28 +1338,8 @@ impl App {
         self.scale(34)
     }
 
-    fn tab_rect(&self, index: u8, for_hit: bool) -> RECT {
-        let (left, right) = match index {
-            0 => (6, 68),
-            1 => (72, 148),
-            _ => (152, 226),
-        };
-        RECT {
-            left: self.scale(left),
-            top: if for_hit { 0 } else { self.scale(4) },
-            right: self.scale(right),
-            bottom: self.tab_strip_h(),
-        }
-    }
-
-    unsafe fn help_circle(&self) -> (i32, i32, i32) {
-        let mut rc: RECT = zeroed();
-        GetClientRect(self.main, &mut rc);
-        (rc.right - self.scale(26), self.scale(17), self.scale(11))
-    }
-
     unsafe fn show_file_menu(&self) {
-        let menu = build_file_menu();
+        let menu = build_file_menu(self);
         let mut pt = POINT {
             x: self.scale(8),
             y: self.tab_strip_h(),
@@ -1198,6 +1378,12 @@ impl App {
                 ShowWindow(h, if tab == 1 { SW_SHOW } else { SW_HIDE });
             }
         }
+        for id in [IDC_TAB_FILE, IDC_TAB_HOME, IDC_TAB_VIEW] {
+            let h = GetDlgItem(self.main, id as i32);
+            if !h.is_null() {
+                InvalidateRect(h, null(), 0);
+            }
+        }
         self.invalidate_ribbon();
     }
 
@@ -1208,33 +1394,112 @@ impl App {
         InvalidateRect(self.main, &rc, 0);
     }
 
-    unsafe fn on_ribbon_click(&mut self, lparam: LPARAM) {
-        let x = (lparam & 0xFFFF) as u16 as i16 as i32;
-        let y = ((lparam >> 16) & 0xFFFF) as u16 as i16 as i32;
-        if y >= self.tab_strip_h() {
+    unsafe fn sync_ruler(&self) {
+        if self.ruler.is_null() {
             return;
         }
-        if point_in(&self.tab_rect(0, true), x, y) {
-            self.show_file_menu();
+        let pf = self.get_para_format();
+        let metrics = RulerMetrics {
+            margin_left: self.page_margin,
+            page_width: PAGE_WIDTH_TWIPS,
+            left_indent: pf.dxStartIndent.max(0),
+            first_line_indent: pf.dxOffset,
+            right_indent: pf.dxRightIndent.max(0),
+        };
+        ruler::set_metrics(self.ruler, metrics);
+    }
+
+    unsafe fn apply_ruler_metrics(&mut self) {
+        if self.ruler.is_null() {
             return;
         }
-        if point_in(&self.tab_rect(1, true), x, y) {
-            self.set_tab(0);
-            SetFocus(self.edit);
-            return;
+        let metrics = ruler::get_metrics(self.ruler);
+        let mut pf: PARAFORMAT2 = zeroed();
+        pf.cbSize = size_of::<PARAFORMAT2>() as u32;
+        pf.dwMask = RE_PFM_STARTINDENT | RE_PFM_OFFSET | RE_PFM_RIGHTINDENT;
+        pf.dxStartIndent = metrics.left_indent;
+        pf.dxOffset = metrics.first_line_indent;
+        pf.dxRightIndent = metrics.right_indent;
+        SendMessageW(self.edit, RE_EM_SETPARAFORMAT, 0, &pf as *const _ as LPARAM);
+        self.after_doc_action();
+    }
+
+    unsafe fn paint_tab_button(&self, dis: &DRAWITEMSTRUCT) {
+        let hdc = dis.hDC;
+        let rc = dis.rcItem;
+        let id = dis.CtlID;
+        if id == IDC_HELP_BTN {
+            fill_box(hdc, rc.left, rc.top, rc.right, rc.bottom, COL_RIBBON_BLUE);
+            let r = ((rc.right - rc.left).min(rc.bottom - rc.top) / 2 - self.scale(2)).max(4);
+            let cx = (rc.left + rc.right) / 2;
+            let cy = (rc.top + rc.bottom) / 2;
+            let pressed = dis.itemState & ODS_SELECTED != 0;
+            let fill = if pressed {
+                rgb(224, 232, 240)
+            } else {
+                COL_TAB_INACTIVE_TEXT
+            };
+            let brush = CreateSolidBrush(fill);
+            let pen = CreatePen(PS_SOLID, 1, COL_HELP_BORDER);
+            let old_brush = SelectObject(hdc, brush as HGDIOBJ);
+            let old_pen = SelectObject(hdc, pen as HGDIOBJ);
+            Ellipse(hdc, cx - r, cy - r, cx + r + 1, cy + r + 1);
+            SelectObject(hdc, old_brush);
+            SelectObject(hdc, old_pen);
+            DeleteObject(brush as HGDIOBJ);
+            DeleteObject(pen as HGDIOBJ);
+            draw_label(
+                hdc,
+                "?",
+                cx - r,
+                cy - r,
+                cx + r + 1,
+                cy + r + 1,
+                COL_TAB_ACTIVE_TEXT,
+                self.ui_font_bold,
+            );
+        } else {
+            let active =
+                (id == IDC_TAB_HOME && self.tab == 0) || (id == IDC_TAB_VIEW && self.tab == 1);
+            let bg = if id == IDC_TAB_FILE {
+                COL_FILE_BG
+            } else if active {
+                COL_RIBBON_BG
+            } else {
+                COL_RIBBON_BLUE
+            };
+            fill_box(hdc, rc.left, rc.top, rc.right, rc.bottom, bg);
+            if dis.itemState & ODS_SELECTED != 0 && id != IDC_TAB_FILE && !active {
+                fill_box(hdc, rc.left, rc.top, rc.right, rc.bottom, rgb(28, 92, 154));
+            }
+            let text = match id {
+                IDC_TAB_FILE => "File",
+                IDC_TAB_HOME => "Home",
+                _ => "View",
+            };
+            let color = if active {
+                COL_TAB_ACTIVE_TEXT
+            } else {
+                COL_TAB_INACTIVE_TEXT
+            };
+            draw_label(
+                hdc,
+                text,
+                rc.left,
+                rc.top,
+                rc.right,
+                rc.bottom,
+                color,
+                self.ui_font_bold,
+            );
         }
-        if point_in(&self.tab_rect(2, true), x, y) {
-            self.set_tab(1);
-            SetFocus(self.edit);
-            return;
-        }
-        let (cx, cy, r) = self.help_circle();
-        let dx = x - cx;
-        let dy = y - cy;
-        let hit = r + self.scale(3);
-        if dx * dx + dy * dy <= hit * hit {
-            self.show_about();
-            SetFocus(self.edit);
+        if dis.itemState & ODS_FOCUS != 0 {
+            let mut focus = rc;
+            focus.left += self.scale(3);
+            focus.right -= self.scale(3);
+            focus.top += self.scale(3);
+            focus.bottom -= self.scale(3);
+            DrawFocusRect(hdc, &focus);
         }
     }
 
@@ -1285,98 +1550,34 @@ impl App {
                 );
             }
         } else {
-            let sx = self.scale(214);
-            fill_box(
-                hdc,
-                sx,
-                th + self.scale(8),
-                sx + self.scale(1),
-                rh - self.scale(6),
-                COL_RIBBON_SEP,
-            );
-            draw_label(
-                hdc,
-                "Show or hide",
-                self.scale(8),
-                rh - self.scale(20),
-                self.scale(210),
-                rh - self.scale(4),
-                COL_RIBBON_TEXT,
-                self.ui_font_small,
-            );
-            draw_label(
-                hdc,
-                "Zoom",
-                self.scale(220),
-                rh - self.scale(20),
-                self.scale(440),
-                rh - self.scale(4),
-                COL_RIBBON_TEXT,
-                self.ui_font_small,
-            );
-        }
-
-        let file = self.tab_rect(0, false);
-        fill_box(hdc, file.left, file.top, file.right, th, COL_FILE_BG);
-        draw_label(
-            hdc,
-            "File",
-            file.left,
-            file.top,
-            file.right,
-            th,
-            COL_TAB_INACTIVE_TEXT,
-            self.ui_font_bold,
-        );
-        for (index, label) in [(1u8, "Home"), (2u8, "View")] {
-            let tab = self.tab_rect(index, false);
-            let active = (index == 1 && self.tab == 0) || (index == 2 && self.tab == 1);
-            if active {
-                fill_box(hdc, tab.left, tab.top, tab.right, th, COL_RIBBON_BG);
-                draw_label(
+            for x in [214, 448] {
+                let sx = self.scale(x);
+                fill_box(
                     hdc,
-                    label,
-                    tab.left,
-                    tab.top,
-                    tab.right,
-                    th,
-                    COL_TAB_ACTIVE_TEXT,
-                    self.ui_font_bold,
+                    sx,
+                    th + self.scale(8),
+                    sx + self.scale(1),
+                    rh - self.scale(6),
+                    COL_RIBBON_SEP,
                 );
-            } else {
+            }
+            for (label, l, r) in [
+                ("Show or hide", 8, 210),
+                ("Zoom", 220, 440),
+                ("Page", 452, 580),
+            ] {
                 draw_label(
                     hdc,
                     label,
-                    tab.left,
-                    tab.top,
-                    tab.right,
-                    th,
-                    COL_TAB_INACTIVE_TEXT,
-                    self.ui_font_bold,
+                    self.scale(l),
+                    rh - self.scale(20),
+                    self.scale(r),
+                    rh - self.scale(4),
+                    COL_RIBBON_TEXT,
+                    self.ui_font_small,
                 );
             }
         }
-
-        let (cx, cy, r) = self.help_circle();
-        let brush = CreateSolidBrush(COL_TAB_INACTIVE_TEXT);
-        let pen = CreatePen(PS_SOLID as i32, 1, COL_HELP_BORDER);
-        let old_brush = SelectObject(hdc, brush as HGDIOBJ);
-        let old_pen = SelectObject(hdc, pen as HGDIOBJ);
-        Ellipse(hdc, cx - r, cy - r, cx + r + 1, cy + r + 1);
-        SelectObject(hdc, old_brush);
-        SelectObject(hdc, old_pen);
-        DeleteObject(brush as HGDIOBJ);
-        DeleteObject(pen as HGDIOBJ);
-        draw_label(
-            hdc,
-            "?",
-            cx - r,
-            cy - r,
-            cx + r + 1,
-            cy + r + 1,
-            COL_TAB_ACTIVE_TEXT,
-            self.ui_font_bold,
-        );
 
         EndPaint(hwnd, &ps);
     }
@@ -1489,24 +1690,10 @@ impl App {
         }
         let mut sel: CHARRANGE = zeroed();
         SendMessageW(self.edit, RE_EM_EXGETSEL, 0, &mut sel as *mut _ as LPARAM);
-        let line_idx = SendMessageW(
-            self.edit,
-            RE_EM_EXLINEFROMCHAR,
-            0,
-            sel.cpMin as LPARAM,
-        ) as i32;
-        let line_start = SendMessageW(
-            self.edit,
-            RE_EM_LINEINDEX,
-            line_idx.max(0) as WPARAM,
-            0,
-        ) as i32;
-        let col = if line_start >= 0 {
-            sel.cpMin - line_start + 1
-        } else {
-            1
-        };
-        let part0 = format!("Ln {}, Col {}", line_idx.max(0) + 1, col.max(1));
+        let line_idx = SendMessageW(self.edit, RE_EM_EXLINEFROMCHAR, 0, sel.cpMin as LPARAM) as i32;
+        let line_start =
+            SendMessageW(self.edit, RE_EM_LINEINDEX, line_idx.max(0) as WPARAM, 0) as i32;
+        let part0 = app_core::format_line_col(line_idx.max(0) as usize, line_start, sel.cpMin);
         let part1 = format!("{}%", self.zoom);
         let part2 = if self.is_modified() {
             "Modified".to_string()
@@ -1565,28 +1752,17 @@ impl App {
             SendMessageW(self.size_combo, CB_SETCURSEL, size_idx as WPARAM, 0);
         }
 
-        self.set_check(
-            IDC_BTN_BOLD,
-            cf.dwEffects & RE_CFE_BOLD != 0,
-        );
-        self.set_check(
-            IDC_BTN_ITALIC,
-            cf.dwEffects & RE_CFE_ITALIC != 0,
-        );
-        self.set_check(
-            IDC_BTN_UNDERLINE,
-            cf.dwEffects & RE_CFE_UNDERLINE != 0,
-        );
-        self.set_check(
-            IDC_BTN_STRIKE,
-            cf.dwEffects & RE_CFE_STRIKEOUT != 0,
-        );
+        self.set_check(IDC_BTN_BOLD, cf.dwEffects & RE_CFE_BOLD != 0);
+        self.set_check(IDC_BTN_ITALIC, cf.dwEffects & RE_CFE_ITALIC != 0);
+        self.set_check(IDC_BTN_UNDERLINE, cf.dwEffects & RE_CFE_UNDERLINE != 0);
+        self.set_check(IDC_BTN_STRIKE, cf.dwEffects & RE_CFE_STRIKEOUT != 0);
 
         let pf = self.get_para_format();
         self.set_check(IDC_BTN_LEFT, pf.wAlignment == RE_PFA_LEFT);
         self.set_check(IDC_BTN_CENTER, pf.wAlignment == RE_PFA_CENTER);
         self.set_check(IDC_BTN_RIGHT, pf.wAlignment == RE_PFA_RIGHT);
         self.set_check(IDC_BTN_BULLET, pf.wNumbering == RE_PFN_BULLET);
+        self.sync_ruler();
     }
 
     unsafe fn set_check(&self, id: u32, checked: bool) {
@@ -1618,6 +1794,168 @@ impl App {
         self.refresh_status();
     }
 
+    unsafe fn insert_picture(&mut self) {
+        match image::insert_picture_dialog(self.main, self.edit, self.hinst) {
+            Ok(()) => self.after_doc_action(),
+            Err(err) => {
+                msg_box(
+                    self.main,
+                    &format!("Could not insert the picture:\n{}", err),
+                    WINDOW_TITLE,
+                    MB_OK | MB_ICONERROR,
+                );
+                SetFocus(self.edit);
+            }
+        }
+    }
+
+    unsafe fn remember_recent(&mut self, path: &Path) {
+        let value = path.to_string_lossy().to_string();
+        if value.is_empty() {
+            return;
+        }
+        let updated = app_core::normalize_recent_files(&self.recent, &value, RECENT_MAX);
+        self.recent = updated;
+        save_recent_files(&self.recent);
+    }
+
+    unsafe fn open_recent(&mut self, path: &str) {
+        let file = PathBuf::from(path);
+        if !file.is_file() {
+            self.recent
+                .retain(|entry| !entry.eq_ignore_ascii_case(path));
+            save_recent_files(&self.recent);
+            msg_box(
+                self.main,
+                &format!("The file could not be found:\n{}", path),
+                WINDOW_TITLE,
+                MB_OK | MB_ICONWARNING,
+            );
+            return;
+        }
+        if !self.confirm_unsaved() {
+            return;
+        }
+        if let Err(err) = self.load_path(&file) {
+            msg_box(
+                self.main,
+                &format!("Could not open the file:\n{}", err),
+                WINDOW_TITLE,
+                MB_OK | MB_ICONERROR,
+            );
+        }
+        SetFocus(self.edit);
+    }
+
+    unsafe fn apply_dpi(&mut self, dpi: u32) {
+        if dpi == self.dpi || dpi < 96 {
+            return;
+        }
+        self.dpi = dpi;
+        self.ui_font = create_font("Segoe UI", dpi, 9.0, FW_NORMAL, false, false, false);
+        self.ui_font_bold = create_font("Segoe UI", dpi, 9.0, FW_BOLD, false, false, false);
+        self.ui_font_small = create_font("Segoe UI", dpi, 8.0, FW_NORMAL, false, false, false);
+        self.reposition_controls();
+        for id in [
+            IDC_RIBBON_PASTE,
+            IDC_RIBBON_CUT,
+            IDC_RIBBON_COPY,
+            IDC_FONT_COMBO,
+            IDC_SIZE_COMBO,
+            IDC_BTN_BOLD,
+            IDC_BTN_ITALIC,
+            IDC_BTN_UNDERLINE,
+            IDC_BTN_STRIKE,
+            IDC_BTN_COLOR,
+            IDC_BTN_FONT_DLG,
+            IDC_BTN_BULLET,
+            IDC_BTN_LEFT,
+            IDC_BTN_CENTER,
+            IDC_BTN_RIGHT,
+            IDC_BTN_PICTURE,
+            IDC_BTN_DATETIME,
+            IDC_BTN_FIND,
+            IDC_BTN_REPLACE,
+            IDC_BTN_SELECT_ALL,
+            IDC_BTN_WRAP,
+            IDC_BTN_ZOOM_100,
+            IDC_BTN_ZOOM_125,
+            IDC_BTN_ZOOM_150,
+            IDC_BTN_PREVIEW,
+        ] {
+            let h = GetDlgItem(self.main, id as i32);
+            self.set_ui_font(h);
+        }
+        let b = GetDlgItem(self.main, IDC_BTN_BOLD as i32);
+        let i = GetDlgItem(self.main, IDC_BTN_ITALIC as i32);
+        let u = GetDlgItem(self.main, IDC_BTN_UNDERLINE as i32);
+        if !b.is_null() {
+            let f = create_font("Segoe UI", dpi, 9.0, FW_BOLD, false, false, false);
+            SendMessageW(b, WM_SETFONT, f as WPARAM, 1);
+        }
+        if !i.is_null() {
+            let f = create_font("Segoe UI", dpi, 9.0, FW_NORMAL, true, false, false);
+            SendMessageW(i, WM_SETFONT, f as WPARAM, 1);
+        }
+        if !u.is_null() {
+            let f = create_font("Segoe UI", dpi, 9.0, FW_NORMAL, false, true, false);
+            SendMessageW(u, WM_SETFONT, f as WPARAM, 1);
+        }
+        if !self.ruler.is_null() {
+            ruler::set_dpi(self.ruler, dpi);
+        }
+        self.layout();
+        InvalidateRect(self.main, null(), 0);
+    }
+
+    unsafe fn reposition_controls(&self) {
+        let place = |id: u32, x: i32, y: i32, w: i32, h: i32| {
+            let hwnd = GetDlgItem(self.main, id as i32);
+            if !hwnd.is_null() {
+                MoveWindow(
+                    hwnd,
+                    self.scale(x),
+                    self.scale(y),
+                    self.scale(w),
+                    self.scale(h),
+                    1,
+                );
+            }
+        };
+        place(IDC_RIBBON_PASTE, 16, 44, 54, 58);
+        place(IDC_RIBBON_CUT, 74, 44, 70, 27);
+        place(IDC_RIBBON_COPY, 74, 73, 70, 27);
+        place(IDC_FONT_COMBO, 172, 44, 170, 260);
+        place(IDC_SIZE_COMBO, 348, 44, 58, 260);
+        place(IDC_BTN_BOLD, 172, 76, 28, 28);
+        place(IDC_BTN_ITALIC, 202, 76, 28, 28);
+        place(IDC_BTN_UNDERLINE, 232, 76, 28, 28);
+        place(IDC_BTN_STRIKE, 262, 76, 28, 28);
+        place(IDC_BTN_COLOR, 296, 76, 56, 28);
+        place(IDC_BTN_FONT_DLG, 358, 76, 68, 28);
+        place(IDC_BTN_BULLET, 452, 44, 64, 28);
+        place(IDC_BTN_LEFT, 452, 76, 40, 28);
+        place(IDC_BTN_CENTER, 496, 76, 50, 28);
+        place(IDC_BTN_RIGHT, 550, 76, 42, 28);
+        place(IDC_BTN_PICTURE, 620, 44, 110, 28);
+        place(IDC_BTN_DATETIME, 620, 76, 110, 28);
+        place(IDC_BTN_FIND, 756, 44, 54, 28);
+        place(IDC_BTN_REPLACE, 814, 44, 62, 28);
+        place(IDC_BTN_SELECT_ALL, 880, 44, 76, 28);
+        place(IDC_BTN_WRAP, 16, 46, 160, 32);
+        place(IDC_BTN_ZOOM_100, 228, 46, 64, 32);
+        place(IDC_BTN_ZOOM_125, 296, 46, 64, 32);
+        place(IDC_BTN_ZOOM_150, 364, 46, 64, 32);
+        place(IDC_BTN_PREVIEW, 460, 46, 104, 32);
+        for (id, left, width) in [
+            (IDC_TAB_FILE, 6, 62),
+            (IDC_TAB_HOME, 72, 76),
+            (IDC_TAB_VIEW, 152, 74),
+        ] {
+            place(id, left, 4, width, 30);
+        }
+    }
+
     unsafe fn on_message(
         &mut self,
         hwnd: HWND,
@@ -1635,11 +1973,9 @@ impl App {
             }
             WM_NOTIFY => {
                 let nm = lparam as *const NMHDR;
-                if !nm.is_null() && (*nm).hwndFrom == self.edit {
-                    if (*nm).code == RE_EN_SELCHANGE {
-                        self.refresh_toolbar();
-                        self.refresh_status();
-                    }
+                if !nm.is_null() && (*nm).hwndFrom == self.edit && (*nm).code == RE_EN_SELCHANGE {
+                    self.refresh_toolbar();
+                    self.refresh_status();
                 }
                 0
             }
@@ -1651,8 +1987,36 @@ impl App {
                 self.paint_ribbon(hwnd);
                 0
             }
-            WM_LBUTTONDOWN => {
-                self.on_ribbon_click(lparam);
+            WM_DRAWITEM => {
+                let dis = lparam as *const DRAWITEMSTRUCT;
+                if !dis.is_null() {
+                    let id = (*dis).CtlID;
+                    if matches!(
+                        id,
+                        IDC_TAB_FILE | IDC_TAB_HOME | IDC_TAB_VIEW | IDC_HELP_BTN
+                    ) {
+                        self.paint_tab_button(&*dis);
+                        return 1;
+                    }
+                }
+                DefWindowProcW(hwnd, msg, wparam, lparam)
+            }
+            WM_DPICHANGED => {
+                let new_dpi = (((wparam >> 16) & 0xFFFF) as u32).max(96);
+                self.apply_dpi(new_dpi);
+                let suggested = lparam as *const RECT;
+                if !suggested.is_null() {
+                    SetWindowPos(
+                        hwnd,
+                        null_mut(),
+                        (*suggested).left,
+                        (*suggested).top,
+                        (*suggested).right - (*suggested).left,
+                        (*suggested).bottom - (*suggested).top,
+                        SWP_NOZORDER | SWP_NOACTIVATE,
+                    );
+                }
+                self.layout();
                 0
             }
             WM_SETFOCUS => {
@@ -1711,6 +2075,10 @@ impl App {
             }
             return;
         }
+        if ctrl == self.ruler && code == RULER_CHANGED {
+            self.apply_ruler_metrics();
+            return;
+        }
 
         match id {
             ID_FILE_NEW | IDC_TOOL_NEW => self.new_document(),
@@ -1722,8 +2090,35 @@ impl App {
                 self.save_document(true);
             }
             ID_FILE_PRINT => self.print_document(),
+            ID_FILE_PRINT_PREVIEW | IDC_BTN_PREVIEW => {
+                preview::show_preview(
+                    self.main,
+                    self.edit,
+                    self.hinst,
+                    self.dpi,
+                    ID_FILE_PRINT,
+                    self.page_margin,
+                );
+            }
             ID_FILE_EXIT => {
                 PostMessageW(self.main, WM_CLOSE, 0, 0);
+            }
+            IDC_TAB_FILE | ID_TAB_FILE => self.show_file_menu(),
+            IDC_TAB_HOME | ID_TAB_HOME => {
+                self.set_tab(0);
+                SetFocus(self.edit);
+            }
+            IDC_TAB_VIEW | ID_TAB_VIEW => {
+                self.set_tab(1);
+                SetFocus(self.edit);
+            }
+            IDC_HELP_BTN => {
+                self.show_about();
+                SetFocus(self.edit);
+            }
+            ID_RECENT_CLEAR => {
+                self.recent.clear();
+                save_recent_files(&self.recent);
             }
             ID_EDIT_UNDO => {
                 SendMessageW(self.edit, RE_EM_UNDO, 0, 0);
@@ -1763,6 +2158,7 @@ impl App {
             ID_VIEW_ZOOM_125 | IDC_BTN_ZOOM_125 => self.set_zoom(125),
             ID_VIEW_ZOOM_150 | IDC_BTN_ZOOM_150 => self.set_zoom(150),
             ID_INSERT_DATETIME | IDC_BTN_DATETIME => self.insert_datetime(),
+            ID_INSERT_PICTURE | IDC_BTN_PICTURE => self.insert_picture(),
             ID_FORMAT_FONT | IDC_BTN_FONT_DLG => self.font_dialog(),
             ID_FORMAT_COLOR | IDC_BTN_COLOR => self.color_dialog(),
             ID_CHAR_BOLD | IDC_BTN_BOLD => self.toggle_char_effect(RE_CFM_BOLD, RE_CFE_BOLD),
@@ -1780,6 +2176,16 @@ impl App {
             ID_PARA_RIGHT | IDC_BTN_RIGHT => self.set_alignment(RE_PFA_RIGHT),
             ID_INSERT_BULLET | IDC_BTN_BULLET => self.toggle_bullets(),
             ID_HELP_ABOUT => self.show_about(),
+            id if (ID_RECENT_BASE..ID_RECENT_BASE + RECENT_MAX as u32).contains(&id) => {
+                let index = (id - ID_RECENT_BASE) as usize;
+                if let Some(path) = self.recent.get(index).cloned() {
+                    self.open_recent(&path);
+                }
+            }
+            id if (ID_MARGIN_BASE..ID_MARGIN_BASE + MARGIN_OPTIONS.len() as u32).contains(&id) => {
+                self.page_margin = MARGIN_OPTIONS[(id - ID_MARGIN_BASE) as usize];
+                self.sync_ruler();
+            }
             _ => {}
         }
     }
@@ -1871,12 +2277,7 @@ impl App {
         pf.cbSize = size_of::<PARAFORMAT2>() as u32;
         pf.dwMask = RE_PFM_ALIGNMENT;
         pf.wAlignment = align;
-        SendMessageW(
-            self.edit,
-            RE_EM_SETPARAFORMAT,
-            0,
-            &pf as *const _ as LPARAM,
-        );
+        SendMessageW(self.edit, RE_EM_SETPARAFORMAT, 0, &pf as *const _ as LPARAM);
         self.after_doc_action();
     }
 
@@ -1890,12 +2291,7 @@ impl App {
         } else {
             RE_PFN_BULLET
         };
-        SendMessageW(
-            self.edit,
-            RE_EM_SETPARAFORMAT,
-            0,
-            &pf as *const _ as LPARAM,
-        );
+        SendMessageW(self.edit, RE_EM_SETPARAFORMAT, 0, &pf as *const _ as LPARAM);
         self.after_doc_action();
     }
 
@@ -2007,8 +2403,7 @@ impl App {
         cfd.hDC = hdc;
         cfd.lpLogFont = &mut lf;
         cfd.iPointSize = (pts * 10.0).round() as i32;
-        cfd.Flags =
-            CF_SCREENFONTS | CF_INITTOLOGFONTSTRUCT | CF_EFFECTS | CF_NOVERTFONTS;
+        cfd.Flags = CF_SCREENFONTS | CF_INITTOLOGFONTSTRUCT | CF_EFFECTS | CF_NOVERTFONTS;
         cfd.rgbColors = if cur.dwEffects & RE_CFE_AUTOCOLOR != 0 {
             0
         } else {
@@ -2094,7 +2489,7 @@ impl App {
     }
 
     unsafe fn show_about(&self) {
-        let text = "Padrs\n\nA crisp, crate-friendly native Windows rich text editor built with Rust and the Windows RichEdit control.\n\nInspired by the classic Microsoft WordPad sample (MIT License).\nSupports RTF and plain text files, character and paragraph formatting, find and replace, and printing.";
+        let text = "Padrs\n\nA crisp, crate-friendly native Windows rich text editor built with Rust and the Windows RichEdit control.\n\nInspired by the classic Microsoft WordPad sample (MIT License).\nSupports RTF and plain text files, character and paragraph formatting, pictures, an interactive ruler with page margins, print preview, recent files, find and replace, and printing.";
         msg_box(self.main, text, "About Padrs", MB_OK | MB_ICONINFORMATION);
     }
 
@@ -2102,10 +2497,7 @@ impl App {
         if !self.is_modified() {
             return true;
         }
-        let text = format!(
-            "Do you want to save changes to {}?",
-            self.display_name()
-        );
+        let text = format!("Do you want to save changes to {}?", self.display_name());
         let r = MessageBoxW(
             self.main,
             wide(&text).as_ptr(),
@@ -2114,10 +2506,8 @@ impl App {
         );
         if r == IDYES {
             self.save_document(false)
-        } else if r == IDNO {
-            true
         } else {
-            false
+            r == IDNO
         }
     }
 
@@ -2175,8 +2565,11 @@ impl App {
         if let Some(dir) = &initial_dir {
             ofn.lpstrInitialDir = dir.as_ptr();
         }
-        ofn.Flags =
-            OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
+        ofn.Flags = OFN_EXPLORER
+            | OFN_FILEMUSTEXIST
+            | OFN_PATHMUSTEXIST
+            | OFN_HIDEREADONLY
+            | OFN_NOCHANGEDIR;
         if GetOpenFileNameW(&mut ofn) == 0 {
             return None;
         }
@@ -2214,8 +2607,11 @@ impl App {
         ofn.lpstrFile = file_buf.as_mut_ptr();
         ofn.nMaxFile = file_buf.len() as u32;
         ofn.lpstrTitle = title.as_ptr();
-        ofn.Flags =
-            OFN_EXPLORER | OFN_OVERWRITEPROMPT | OFN_HIDEREADONLY | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST;
+        ofn.Flags = OFN_EXPLORER
+            | OFN_OVERWRITEPROMPT
+            | OFN_HIDEREADONLY
+            | OFN_NOCHANGEDIR
+            | OFN_PATHMUSTEXIST;
         if GetSaveFileNameW(&mut ofn) == 0 {
             return None;
         }
@@ -2224,10 +2620,7 @@ impl App {
             return None;
         }
         let mut path = PathBuf::from(raw);
-        let ext_empty = path
-            .extension()
-            .map(|e| e.is_empty())
-            .unwrap_or(true);
+        let ext_empty = path.extension().map(|e| e.is_empty()).unwrap_or(true);
         let chosen_ext = if ofn.nFilterIndex == 2 { "txt" } else { "rtf" };
         if ext_empty {
             path.set_extension(chosen_ext);
@@ -2237,11 +2630,15 @@ impl App {
             .and_then(|e| e.to_str())
             .unwrap_or("")
             .to_ascii_lowercase();
-        let fmt = if ext == "rtf" {
-            DocFormat::Rtf
-        } else if ext == "txt" {
+        let fmt = if ext.is_empty() {
+            if ofn.nFilterIndex == 1 {
+                DocFormat::Rtf
+            } else {
+                DocFormat::Text
+            }
+        } else if DocKind::for_path(&path.to_string_lossy()) == DocKind::Text {
             DocFormat::Text
-        } else if ofn.nFilterIndex == 1 {
+        } else if ext == "rtf" || ofn.nFilterIndex == 1 {
             DocFormat::Rtf
         } else {
             DocFormat::Text
@@ -2282,6 +2679,7 @@ impl App {
         };
         match result {
             Ok(()) => {
+                self.remember_recent(&path);
                 self.path = Some(path);
                 self.format = format;
                 SendMessageW(self.edit, RE_EM_SETMODIFY, 0, 0);
@@ -2303,18 +2701,7 @@ impl App {
 
     unsafe fn load_path(&mut self, path: &Path) -> Result<(), String> {
         let data = fs::read(path).map_err(|e| e.to_string())?;
-        let ext = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or("")
-            .to_ascii_lowercase();
-        let is_rtf = if ext == "rtf" {
-            true
-        } else if ext == "txt" {
-            false
-        } else {
-            data.starts_with(b"{\\rtf")
-        };
+        let is_rtf = DocKind::for_open(&path.to_string_lossy(), &data).is_rtf();
 
         if is_rtf {
             if !data.starts_with(b"{\\rtf") {
@@ -2358,6 +2745,7 @@ impl App {
         } else {
             DocFormat::Text
         };
+        self.remember_recent(path);
         self.refresh_all();
         Ok(())
     }
@@ -2393,11 +2781,8 @@ impl App {
         pd.lStructSize = size_of::<PRINTDLGW>() as u32;
         pd.hwndOwner = self.main;
         pd.hInstance = self.hinst;
-        pd.Flags = PD_RETURNDC
-            | PD_NOPAGENUMS
-            | PD_NOSELECTION
-            | PD_NOCURRENTPAGE
-            | PD_HIDEPRINTTOFILE;
+        pd.Flags =
+            PD_RETURNDC | PD_NOPAGENUMS | PD_NOSELECTION | PD_NOCURRENTPAGE | PD_HIDEPRINTTOFILE;
         pd.nCopies = 1;
         if PrintDlgW(&mut pd) == 0 {
             return;
@@ -2411,7 +2796,8 @@ impl App {
         let dpi_y = GetDeviceCaps(hdc, LOGPIXELSY as i32).max(1);
         let page_w = GetDeviceCaps(hdc, HORZRES as i32) * 1440 / dpi_x;
         let page_h = GetDeviceCaps(hdc, VERTRES as i32) * 1440 / dpi_y;
-        let margin = 720;
+        let max_margin = ((page_w.min(page_h) - 360) / 2).max(0);
+        let margin = self.page_margin.clamp(0, max_margin);
 
         let doc_name = wide(&self.display_name());
         let doc = DOCINFOW {
@@ -2452,12 +2838,9 @@ impl App {
                 };
                 fr.chrg.cpMin = cp_min;
                 fr.chrg.cpMax = -1;
-                let next = SendMessageW(
-                    self.edit,
-                    RE_EM_FORMATRANGE,
-                    1,
-                    &mut fr as *mut _ as LPARAM,
-                ) as i32;
+                let next =
+                    SendMessageW(self.edit, RE_EM_FORMATRANGE, 1, &mut fr as *mut _ as LPARAM)
+                        as i32;
                 let _ = EndPage(hdc);
                 pages += 1;
                 if next <= 0 || next <= cp_min || next >= text_len || pages > 500 {
@@ -2482,7 +2865,12 @@ impl App {
                 MB_OK | MB_ICONERROR,
             );
         } else if pages_printed == 0 {
-            msg_box(self.main, "There was nothing to print.", WINDOW_TITLE, MB_OK);
+            msg_box(
+                self.main,
+                "There was nothing to print.",
+                WINDOW_TITLE,
+                MB_OK,
+            );
         }
         SetFocus(self.edit);
     }
@@ -2514,13 +2902,10 @@ impl App {
         }
 
         let label_style = WS_CHILD | WS_VISIBLE;
-        let edit_style =
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | (ES_AUTOHSCROLL as u32);
+        let edit_style = WS_CHILD | WS_VISIBLE | WS_TABSTOP | (ES_AUTOHSCROLL as u32);
         let button_style = WS_CHILD | WS_VISIBLE | WS_TABSTOP | (BS_PUSHBUTTON as u32);
-        let default_button_style =
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | (BS_DEFPUSHBUTTON as u32);
-        let check_style =
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | (BS_AUTOCHECKBOX as u32);
+        let default_button_style = WS_CHILD | WS_VISIBLE | WS_TABSTOP | (BS_DEFPUSHBUTTON as u32);
+        let check_style = WS_CHILD | WS_VISIBLE | WS_TABSTOP | (BS_AUTOCHECKBOX as u32);
 
         let find_label = self.child(
             self.find_hwnd,
@@ -3010,11 +3395,7 @@ unsafe extern "system" fn stream_in_callback(
     let remaining = reader.data.len().saturating_sub(reader.pos);
     let n = remaining.min(cb.max(0) as usize);
     if n > 0 {
-        std::ptr::copy_nonoverlapping(
-            reader.data.as_ptr().add(reader.pos),
-            pb_buff,
-            n,
-        );
+        std::ptr::copy_nonoverlapping(reader.data.as_ptr().add(reader.pos), pb_buff, n);
         reader.pos += n;
     }
     if !pcb.is_null() {
@@ -3043,39 +3424,17 @@ unsafe extern "system" fn stream_out_callback(
 }
 
 unsafe fn decode_text(bytes: &[u8]) -> String {
-    if bytes.is_empty() {
-        return String::new();
+    if bytes.is_empty()
+        || bytes.starts_with(&[0xEF, 0xBB, 0xBF])
+        || bytes.starts_with(&[0xFF, 0xFE])
+        || bytes.starts_with(&[0xFE, 0xFF])
+        || std::str::from_utf8(bytes).is_ok()
+    {
+        return app_core::decode_text_bytes(bytes);
     }
-    if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
-        return String::from_utf8_lossy(&bytes[3..]).into_owned();
-    }
-    if bytes.starts_with(&[0xFF, 0xFE]) {
-        let units: Vec<u16> = bytes[2..]
-            .chunks_exact(2)
-            .map(|c| u16::from_le_bytes([c[0], c[1]]))
-            .collect();
-        return String::from_utf16_lossy(&units);
-    }
-    if bytes.starts_with(&[0xFE, 0xFF]) {
-        let units: Vec<u16> = bytes[2..]
-            .chunks_exact(2)
-            .map(|c| u16::from_be_bytes([c[0], c[1]]))
-            .collect();
-        return String::from_utf16_lossy(&units);
-    }
-    if let Ok(s) = std::str::from_utf8(bytes) {
-        return s.to_string();
-    }
-    let len = MultiByteToWideChar(
-        CP_ACP,
-        0,
-        bytes.as_ptr(),
-        bytes.len() as i32,
-        null_mut(),
-        0,
-    );
+    let len = MultiByteToWideChar(CP_ACP, 0, bytes.as_ptr(), bytes.len() as i32, null_mut(), 0);
     if len <= 0 {
-        return String::from_utf8_lossy(bytes).into_owned();
+        return app_core::decode_text_bytes(bytes);
     }
     let mut buf = vec![0u16; len as usize];
     let written = MultiByteToWideChar(
@@ -3173,6 +3532,7 @@ unsafe fn run() {
         drop(Box::from_raw(app_ptr));
         return;
     }
+    apply_title_bar_theme(hwnd);
 
     let show_cmd = if saved_pos.map(|p| p.maximized).unwrap_or(false) {
         SW_SHOWMAXIMIZED
@@ -3199,7 +3559,7 @@ unsafe fn run() {
     let mut msg: MSG = zeroed();
     loop {
         let ret = GetMessageW(&mut msg, null_mut(), 0, 0);
-        if ret == 0 || ret < 0 {
+        if ret <= 0 {
             break;
         }
         let find_hwnd = (*app_ptr).find_hwnd;

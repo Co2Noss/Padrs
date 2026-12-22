@@ -1,7 +1,7 @@
 //! RichEdit definitions that are not included in windows-sys 0.59.
 //! Values come from the Windows SDK RichEdit.h header.
 
-#![allow(dead_code, non_snake_case)]
+#![allow(dead_code, non_snake_case, clippy::upper_case_acronyms)]
 
 use windows_sys::Win32::Foundation::RECT;
 use windows_sys::Win32::Graphics::Gdi::HDC;
@@ -45,6 +45,7 @@ pub const RE_ENM_SELCHANGE: u32 = 0x00080000;
 pub const RE_SF_TEXT: u32 = 0x0001;
 pub const RE_SF_RTF: u32 = 0x0002;
 pub const RE_SF_UNICODE: u32 = 0x0010;
+pub const RE_SFF_SELECTION: u32 = 0x8000;
 
 pub const RE_SCF_DEFAULT: usize = 0x0000;
 pub const RE_SCF_SELECTION: usize = 0x0001;
@@ -67,6 +68,7 @@ pub const RE_CFE_STRIKEOUT: u32 = 0x00000008;
 pub const RE_CFE_AUTOCOLOR: u32 = 0x40000000;
 
 pub const RE_PFM_STARTINDENT: u32 = 0x00000001;
+pub const RE_PFM_RIGHTINDENT: u32 = 0x00000002;
 pub const RE_PFM_OFFSET: u32 = 0x00000004;
 pub const RE_PFM_ALIGNMENT: u32 = 0x00000008;
 pub const RE_PFM_NUMBERING: u32 = 0x00000020;
@@ -82,8 +84,9 @@ pub const RE_SPF_SETDEFAULT: usize = 0x0004;
 pub const RE_FR_DOWN: u32 = 0x0001;
 pub const RE_FR_MATCHCASE: u32 = 0x0004;
 
-pub type EditStreamCallback =
-    Option<unsafe extern "system" fn(dwCookie: usize, pbBuff: *mut u8, cb: i32, pcb: *mut i32) -> u32>;
+pub type EditStreamCallback = Option<
+    unsafe extern "system" fn(dwCookie: usize, pbBuff: *mut u8, cb: i32, pcb: *mut i32) -> u32,
+>;
 
 #[repr(C)]
 #[derive(Clone, Copy)]

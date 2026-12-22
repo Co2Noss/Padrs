@@ -24,6 +24,15 @@ fn find_rc() -> Option<PathBuf> {
     candidates.into_iter().find(|path| path.is_file())
 }
 
+fn version_quad(version: &str) -> [u16; 4] {
+    let mut parts = [0u16; 4];
+    for (slot, part) in parts.iter_mut().zip(version.split('.')) {
+        let digits: String = part.chars().take_while(|c| c.is_ascii_digit()).collect();
+        *slot = digits.parse().unwrap_or(0);
+    }
+    parts
+}
+
 fn push_versioned_rc(bin: &Path, candidates: &mut Vec<PathBuf>) {
     let Ok(entries) = fs::read_dir(bin) else {
         return;
@@ -50,19 +59,54 @@ fn main() {
     println!("cargo:rustc-link-arg=/MANIFESTINPUT:{}", manifest.display());
     println!("cargo:rustc-link-arg=/MANIFESTUAC:level='asInvoker' uiAccess='false'");
 
-    let icon = Path::new(&manifest_dir)
-        .join("assets")
-        .join("padrs.ico");
+    let icon = Path::new(&manifest_dir).join("assets").join("padrs.ico");
     println!("cargo:rerun-if-changed=assets/padrs.ico");
     if !icon.is_file() {
         panic!("missing icon file: {}", icon.display());
     }
 
+    println!("cargo:rerun-if-env-changed=CARGO_PKG_VERSION");
+    let version = env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "0.1.0".to_string());
+    let [v0, v1, v2, v3] = version_quad(&version);
+    let version_dotted = format!("{v0}.{v1}.{v2}.{v3}");
+
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR is set"));
     let rc_file = out_dir.join("padrs.rc");
     let res_file = out_dir.join("padrs.res");
     let icon_rc_path = icon.to_string_lossy().replace('\\', "/");
-    fs::write(&rc_file, format!("1 ICON \"{}\"\n", icon_rc_path)).expect("write padrs.rc");
+    let rc_content = format!(
+        "1 ICON \"{}\"\n\n\
+1 VERSIONINFO\n\
+FILEVERSION {v0},{v1},{v2},{v3}\n\
+PRODUCTVERSION {v0},{v1},{v2},{v3}\n\
+FILEFLAGSMASK 0x3fL\n\
+FILEFLAGS 0x0L\n\
+FILEOS 0x40004L\n\
+FILETYPE 0x1L\n\
+FILESUBTYPE 0x0L\n\
+BEGIN\n\
+    BLOCK \"StringFileInfo\"\n\
+    BEGIN\n\
+        BLOCK \"040904b0\"\n\
+        BEGIN\n\
+            VALUE \"CompanyName\", \"Co2Noss\"\n\
+            VALUE \"FileDescription\", \"Padrs - a crisp, crate-friendly native Windows rich text editor\"\n\
+            VALUE \"FileVersion\", \"{version_dotted}\"\n\
+            VALUE \"InternalName\", \"padrs\"\n\
+            VALUE \"LegalCopyright\", \"Copyright (c) 2026 Charles Yost\"\n\
+            VALUE \"OriginalFilename\", \"padrs.exe\"\n\
+            VALUE \"ProductName\", \"Padrs\"\n\
+            VALUE \"ProductVersion\", \"{version_dotted}\"\n\
+        END\n\
+    END\n\
+    BLOCK \"VarFileInfo\"\n\
+    BEGIN\n\
+        VALUE \"Translation\", 0x409, 1200\n\
+    END\n\
+END\n",
+        icon_rc_path
+    );
+    fs::write(&rc_file, rc_content).expect("write padrs.rc");
 
     let rc_exe = find_rc().expect("rc.exe from the Windows SDK was not found");
     let status = Command::new(&rc_exe)

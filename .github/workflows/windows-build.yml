@@ -1,0 +1,93 @@
+name: Windows build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+
+      - name: Check formatting
+        run: cargo fmt --check
+
+      - name: Run Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Run tests
+        run: cargo test --locked
+
+      - name: Build release
+        run: cargo build --release --locked
+
+      - name: Upload padrs.exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: padrs-windows-x64
+          path: target/release/padrs.exe
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Download padrs.exe artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: padrs-windows-x64
+          path: dist
+
+      - name: Publish GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $line = Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1
+          if (-not $line) {
+            throw 'Could not read the package version from Cargo.toml'
+          }
+          $version = $line.Matches[0].Groups[1].Value
+          $tag = "v$version"
+          Write-Host "Cargo.toml version: $version (tag: $tag)"
+
+          gh release view $tag --repo "${{ github.repository }}" *> $null
+          if ($LASTEXITCODE -eq 0) {
+            Write-Host "Release $tag already exists. Skipping."
+            exit 0
+          }
+
+          gh release create $tag dist/padrs.exe `
+            --repo "${{ github.repository }}" `
+            --title "Padrs v$version" `
+            --generate-notes
+          if ($LASTEXITCODE -ne 0) {
+            throw "Failed to publish release $tag"
+          }
+          Write-Host "Published release Padrs v$version with padrs.exe."

@@ -2,19 +2,26 @@
 name = "padrs"
 version = "0.1.0"
 edition = "2021"
+authors = ["Charles Yost"]
+license = "GPL-3.0-only"
+repository = "https://github.com/Co2Noss/Padrs"
 description = "Padrs - a crisp, crate-friendly native Windows rich text editor built with Rust"
 
 [dependencies]
 windows-sys = { version = "0.59.0", features = [
     "Win32_Foundation",
     "Win32_Globalization",
+    "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
     "Win32_Graphics_Printing",
     "Win32_System_Com",
+    "Win32_System_DataExchange",
     "Win32_System_LibraryLoader",
     "Win32_System_Ole",
+    "Win32_System_Registry",
     "Win32_System_SystemInformation",
     "Win32_System_SystemServices",
+    "Win32_System_Threading",
     "Win32_Storage_Xps",
     "Win32_UI_HiDpi",
     "Win32_UI_Controls",
