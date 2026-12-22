@@ -64,7 +64,7 @@
             <div><dt>Executable</dt><dd>~300 KB</dd></div>
             <div><dt>Installer</dt><dd>None</dd></div>
             <div><dt>Network calls</dt><dd>Zero</dd></div>
-            <div><dt>Unit tests</dt><dd>24</dd></div>
+            <div><dt>Unit tests</dt><dd>26</dd></div>
           </dl>
         </div>
 
@@ -211,7 +211,7 @@
                 <p class="demo-group-label">Page</p>
               </div>
 
-              <p class="demo-ribbon-hint">The real View tab has 100 / 125 / 150% zoom, Word Wrap, and Print Preview.</p>
+              <p class="demo-ribbon-hint">The real View tab has Show ruler, Word Wrap, a 50–200% zoom slider with 100 / 125 / 150% presets, and Print Preview.</p>
             </div>
 
             <div class="demo-panel is-hidden" id="panel-file" role="tabpanel" aria-labelledby="tab-file">
@@ -273,7 +273,7 @@
           <div class="blueprint-card">
             <div class="blueprint-head">
               <span class="blueprint-tag">src/</span>
-              <span class="blueprint-status">24 tests passing</span>
+              <span class="blueprint-status">26 tests passing</span>
             </div>
             <h3 class="blueprint-title">The whole machine</h3>
             <div class="stack-flow" aria-label="Padrs stack: Rust and windows-sys call Win32 and Msftedit RichEdit to build padrs.exe">
@@ -292,7 +292,7 @@
               <li><code>ruler.rs</code><span>Owner-drawn ruler with draggable indent markers</span></li>
               <li><code>preview.rs</code><span>Modeless Print Preview with page layout</span></li>
               <li><code>image.rs</code><span>PNG / JPEG / BMP checks and inline RTF <code>\pict</code> insertion</span></li>
-              <li><code>app_core.rs</code><span>Pure helpers: settings, text decoding, recent files, 16 tests</span></li>
+              <li><code>app_core.rs</code><span>Pure helpers: settings, text decoding, recent files, word count, 18 tests</span></li>
             </ul>
             <p class="blueprint-foot">Release build: <code>opt-level = "s"</code>, LTO, stripped, <code>panic = "abort"</code>. No network code anywhere.</p>
           </div>
@@ -311,7 +311,7 @@
             <article class="note-card">
               <span class="note-num">03</span>
               <h3>A ruler you can actually drag</h3>
-              <p>Left indent, first-line indent and right indent markers. Page margins (0.5, 0.75, 1 or 1.25 inch) feed the ruler, printing, and a modeless Print Preview with <em>Page X of Y</em>.</p>
+              <p>Orange markers for left indent, first-line indent and right indent. Page margins (0.5, 0.75, 1 or 1.25 inch) feed the ruler, printing, and a modeless Print Preview with <em>Page X of Y</em>.</p>
             </article>
             <article class="note-card">
               <span class="note-num">04</span>
@@ -326,7 +326,7 @@
             <article class="note-card">
               <span class="note-num">06</span>
               <h3>Checked in public</h3>
-              <p>Every push runs <code>fmt</code>, Clippy with warnings as errors, 24 unit tests, and a release build. Pushes to <code>main</code> publish a GitHub release and scan <code>padrs.exe</code> with VirusTotal.</p>
+              <p>Every push runs <code>fmt</code>, Clippy with warnings as errors, 26 unit tests, and a release build. Pushes to <code>main</code> publish a GitHub release and scan <code>padrs.exe</code> with VirusTotal.</p>
             </article>
           </div>
         </div>

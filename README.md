@@ -45,11 +45,11 @@ The scan uses the `VT_API_KEY` repository secret, which must contain a VirusTota
 - The tabs and Help button are real owner-draw buttons, so they work with the keyboard, Tab focus, screen readers, and UI Automation.
 - **Home** groups:
   - **Clipboard:** Paste, Cut, Copy.
-  - **Font:** font family, size, bold, italic, underline, strikethrough, color, and the Font dialog.
+  - **Font:** font family, size, bold, italic, underline, strikethrough, three quick text colors (charcoal, ribbon blue, and Padrs orange), and the Font dialog.
   - **Paragraph:** bullets and left, center, or right alignment.
   - **Insert:** Picture and Date and time.
   - **Editing:** Find, Replace, and Select all.
-- **View** tab: Word Wrap toggle, 100%, 125%, and 150% zoom, and Print Preview.
+- **View** tab: Show ruler toggle, Word Wrap toggle, 100%, 125%, and 150% zoom presets, a 50–200% zoom slider with minus and plus buttons, and Print Preview.
 - **File** menu: New, Open, Save, Save As, Print, Print Preview, Page Margins, Recent Files, About Padrs, and Exit.
 
 ### Rich text editing
@@ -65,7 +65,7 @@ The scan uses the `VT_API_KEY` repository secret, which must contain a VirusTota
 
 ### Ruler, margins, and printing
 
-- Interactive ruler below the ribbon with left indent, first-line indent, and right indent markers. Drag a marker to change the indent of the current paragraph.
+- Interactive ruler below the ribbon with orange left indent, first-line indent, and right indent markers. Drag a marker to change the indent of the current paragraph, or hide the ruler from the View tab.
 - Page margin presets in **File > Page Margins**: 0.5 inch, 0.75 inch, 1 inch, and 1.25 inch. The selected preset is used for printing and print preview and is reflected in the ruler.
 - **Print Preview** opens a modeless preview window with Print..., Previous, Next, and Close, and a `Page X of Y` counter. Pages are laid out with `EM_FORMATRANGE` using the selected page margin and the default printer paper size (Letter if no printer is available).
 - Print through the Windows print dialog.
@@ -79,6 +79,7 @@ The scan uses the `VT_API_KEY` repository secret, which must contain a VirusTota
 ### Desktop behavior
 
 - Remembers the last window position, size, and maximized state in `%LOCALAPPDATA%\Padrs\window.txt`. If no new setting exists, Padrs reads the old `%LOCALAPPDATA%\WordPadRust\window.txt` and migrates it.
+- The status bar shows the caret line and column, word count, zoom percentage, and document state (Ready, Modified, or Saved).
 - Checks the saved position against connected monitors. If the old screen is gone, the window opens on a visible screen instead.
 - Uses a dark title bar when Windows is in dark app mode.
 - PerMonitorV2 DPI aware. When the window moves to a monitor with a different DPI, controls are re-laid out for the new scale.
@@ -155,7 +156,7 @@ assets/padrs-logo.png      Padrs mark
 assets/padrs.ico           Multi-size Windows icon (16 to 256 px)
 docs/screenshots/padrs.png README screenshot
 src/main.rs                Entry point, Win32 UI, ribbon, dialogs, file, ruler sync, and print logic
-src/app_core.rs            Pure helper logic (window settings, formats, text decoding, recent files) with 16 unit tests
+src/app_core.rs            Pure helper logic (window settings, formats, text decoding, recent files, word count) with 18 unit tests
 src/ruler.rs               Interactive ruler control with indent markers
 src/preview.rs             Modeless Print Preview window
 src/image.rs               Insert Picture dialog, image validation, and RTF \pict streaming with 8 unit tests

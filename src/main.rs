@@ -38,8 +38,9 @@ use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 use windows_sys::Win32::UI::Controls::Dialogs::*;
 use windows_sys::Win32::UI::Controls::{
-    InitCommonControlsEx, ShowScrollBar, BST_CHECKED, BST_UNCHECKED, ICC_STANDARD_CLASSES,
-    INITCOMMONCONTROLSEX, NMHDR, SBARS_SIZEGRIP, SB_SETPARTS, SB_SETTEXTW,
+    InitCommonControlsEx, ShowScrollBar, BST_CHECKED, BST_UNCHECKED, ICC_BAR_CLASSES,
+    ICC_STANDARD_CLASSES, INITCOMMONCONTROLSEX, NMHDR, SBARS_SIZEGRIP, SB_SETPARTS, SB_SETTEXTW,
+    TBM_SETLINESIZE, TBM_SETPAGESIZE, TBM_SETPOS, TBM_SETRANGE, TBS_HORZ, TBS_NOTICKS,
 };
 use windows_sys::Win32::UI::Controls::{DRAWITEMSTRUCT, ODS_FOCUS, ODS_SELECTED};
 use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
@@ -80,7 +81,6 @@ const ID_INSERT_DATETIME: u32 = 401;
 const ID_INSERT_PICTURE: u32 = 511;
 
 const ID_FORMAT_FONT: u32 = 501;
-const ID_FORMAT_COLOR: u32 = 502;
 const ID_CHAR_BOLD: u32 = 503;
 const ID_CHAR_ITALIC: u32 = 504;
 const ID_CHAR_UNDERLINE: u32 = 505;
@@ -119,7 +119,6 @@ const IDC_BTN_STRIKE: u32 = 1023;
 const IDC_BTN_LEFT: u32 = 1024;
 const IDC_BTN_CENTER: u32 = 1025;
 const IDC_BTN_RIGHT: u32 = 1026;
-const IDC_BTN_COLOR: u32 = 1027;
 const IDC_BTN_BULLET: u32 = 1028;
 const IDC_BTN_FIND: u32 = 1030;
 const IDC_BTN_REPLACE: u32 = 1031;
@@ -139,8 +138,15 @@ const IDC_TAB_FILE: u32 = 1050;
 const IDC_TAB_HOME: u32 = 1051;
 const IDC_TAB_VIEW: u32 = 1052;
 const IDC_HELP_BTN: u32 = 1053;
+const IDC_COLOR_INK: u32 = 1060;
+const IDC_COLOR_BLUE: u32 = 1061;
+const IDC_COLOR_ORANGE: u32 = 1062;
+const IDC_BTN_RULER: u32 = 1063;
+const IDC_BTN_ZOOM_OUT: u32 = 1064;
+const IDC_ZOOM_SLIDER: u32 = 1065;
+const IDC_BTN_ZOOM_IN: u32 = 1066;
 
-const HOME_CONTROL_IDS: [u32; 20] = [
+const HOME_CONTROL_IDS: [u32; 22] = [
     IDC_RIBBON_PASTE,
     IDC_RIBBON_CUT,
     IDC_RIBBON_COPY,
@@ -150,7 +156,9 @@ const HOME_CONTROL_IDS: [u32; 20] = [
     IDC_BTN_ITALIC,
     IDC_BTN_UNDERLINE,
     IDC_BTN_STRIKE,
-    IDC_BTN_COLOR,
+    IDC_COLOR_INK,
+    IDC_COLOR_BLUE,
+    IDC_COLOR_ORANGE,
     IDC_BTN_FONT_DLG,
     IDC_BTN_BULLET,
     IDC_BTN_LEFT,
@@ -162,8 +170,12 @@ const HOME_CONTROL_IDS: [u32; 20] = [
     IDC_BTN_REPLACE,
     IDC_BTN_SELECT_ALL,
 ];
-const VIEW_CONTROL_IDS: [u32; 5] = [
+const VIEW_CONTROL_IDS: [u32; 9] = [
+    IDC_BTN_RULER,
     IDC_BTN_WRAP,
+    IDC_BTN_ZOOM_OUT,
+    IDC_ZOOM_SLIDER,
+    IDC_BTN_ZOOM_IN,
     IDC_BTN_ZOOM_100,
     IDC_BTN_ZOOM_125,
     IDC_BTN_ZOOM_150,
@@ -180,6 +192,13 @@ const COL_RIBBON_TEXT: COLORREF = rgb(55, 75, 97);
 const COL_TAB_ACTIVE_TEXT: COLORREF = rgb(26, 82, 138);
 const COL_TAB_INACTIVE_TEXT: COLORREF = rgb(255, 255, 255);
 const COL_HELP_BORDER: COLORREF = rgb(30, 85, 140);
+
+// Quick text colors match the website browser toy.
+const COL_SWATCH_INK: COLORREF = rgb(31, 41, 55);
+const COL_SWATCH_BLUE: COLORREF = rgb(30, 95, 168);
+const COL_SWATCH_ORANGE: COLORREF = rgb(217, 87, 29);
+const COL_SWATCH_EDGE: COLORREF = rgb(150, 163, 178);
+const COL_SWATCH_PRESSED: COLORREF = rgb(215, 230, 247);
 
 // Find/Replace controls.
 const ID_FIND_NEXT: u32 = 1;
@@ -211,6 +230,7 @@ struct App {
     status: HWND,
     font_combo: HWND,
     size_combo: HWND,
+    zoom_slider: HWND,
     find_hwnd: HWND,
     find_edit: HWND,
     replace_edit: HWND,
@@ -219,6 +239,7 @@ struct App {
     path: Option<PathBuf>,
     format: DocFormat,
     word_wrap: bool,
+    show_ruler: bool,
     zoom: u32,
     tab: u8,
     ruler: HWND,
@@ -234,7 +255,6 @@ struct App {
     button_italic_font: HFONT,
     button_underline_font: HFONT,
     hinst: HINSTANCE,
-    custom_colors: [COLORREF; 16],
 }
 
 fn wide(s: &str) -> Vec<u16> {
@@ -248,6 +268,15 @@ fn wide_slice(buf: &[u16]) -> String {
 
 fn scale_for(px: i32, dpi: u32) -> i32 {
     (px * dpi as i32 + 48) / 96
+}
+
+fn gcd(mut a: u32, mut b: u32) -> u32 {
+    while b != 0 {
+        let r = a % b;
+        a = b;
+        b = r;
+    }
+    a.max(1)
 }
 
 const fn rgb(r: u8, g: u8, b: u8) -> COLORREF {
@@ -727,16 +756,13 @@ impl App {
         let button_italic_font = create_font("Segoe UI", dpi, 9.0, FW_NORMAL, true, false, false);
         let button_underline_font =
             create_font("Segoe UI", dpi, 9.0, FW_NORMAL, false, true, false);
-        let custom_colors = [
-            0x000000, 0xFFFFFF, 0x808080, 0xC0C0C0, 0x000080, 0x008080, 0x008000, 0x808000,
-            0x800000, 0x800080, 0x0000FF, 0x00FFFF, 0x00FF00, 0xFFFF00, 0xFF0000, 0xFF00FF,
-        ];
         App {
             main: null_mut(),
             edit: null_mut(),
             status: null_mut(),
             font_combo: null_mut(),
             size_combo: null_mut(),
+            zoom_slider: null_mut(),
             find_hwnd: null_mut(),
             find_edit: null_mut(),
             replace_edit: null_mut(),
@@ -745,6 +771,7 @@ impl App {
             path: None,
             format: DocFormat::Rtf,
             word_wrap: true,
+            show_ruler: true,
             zoom: 100,
             tab: 0,
             ruler: null_mut(),
@@ -760,7 +787,6 @@ impl App {
             button_italic_font,
             button_underline_font,
             hinst,
-            custom_colors,
         }
     }
 
@@ -930,7 +956,7 @@ impl App {
             0,
             self.scale(172),
             y1,
-            self.scale(170),
+            self.scale(162),
             combo_h,
             IDC_FONT_COMBO,
         );
@@ -940,9 +966,9 @@ impl App {
             "11",
             base | (CBS_DROPDOWNLIST as u32),
             0,
-            self.scale(348),
+            self.scale(340),
             y1,
-            self.scale(58),
+            self.scale(54),
             combo_h,
             IDC_SIZE_COMBO,
         );
@@ -995,27 +1021,34 @@ impl App {
             btn_h,
             IDC_BTN_STRIKE,
         );
-        let color_btn = self.child(
-            self.main,
-            "BUTTON",
-            "Color",
-            push_style,
-            0,
-            self.scale(296),
-            y2,
-            self.scale(56),
-            btn_h,
-            IDC_BTN_COLOR,
-        );
+        let swatch_style = WS_CHILD | WS_VISIBLE | WS_TABSTOP | (BS_OWNERDRAW as u32);
+        for (id, label, x) in [
+            (IDC_COLOR_INK, "Charcoal text", 296),
+            (IDC_COLOR_BLUE, "Ribbon blue text", 320),
+            (IDC_COLOR_ORANGE, "Padrs orange text", 344),
+        ] {
+            self.child(
+                self.main,
+                "BUTTON",
+                label,
+                swatch_style,
+                0,
+                self.scale(x),
+                y2,
+                self.scale(22),
+                btn_h,
+                id,
+            );
+        }
         let font_dlg_btn = self.child(
             self.main,
             "BUTTON",
             "Font...",
             push_style,
             0,
-            self.scale(358),
+            self.scale(370),
             y2,
-            self.scale(68),
+            self.scale(62),
             btn_h,
             IDC_BTN_FONT_DLG,
         );
@@ -1135,17 +1168,74 @@ impl App {
         );
 
         // View tab controls (hidden until the View tab is selected).
+        let ruler_btn = self.child(
+            self.main,
+            "BUTTON",
+            "Show ruler",
+            hidden_toggle,
+            0,
+            self.scale(16),
+            self.scale(46),
+            self.scale(112),
+            self.scale(32),
+            IDC_BTN_RULER,
+        );
         let wrap_btn = self.child(
             self.main,
             "BUTTON",
             "Word Wrap",
             hidden_toggle,
             0,
-            self.scale(16),
+            self.scale(136),
             self.scale(46),
-            self.scale(160),
+            self.scale(124),
             self.scale(32),
             IDC_BTN_WRAP,
+        );
+        let zoom_out_btn = self.child(
+            self.main,
+            "BUTTON",
+            "\u{2212}",
+            hidden_push,
+            0,
+            self.scale(292),
+            self.scale(46),
+            self.scale(32),
+            self.scale(32),
+            IDC_BTN_ZOOM_OUT,
+        );
+        self.zoom_slider = self.child(
+            self.main,
+            "msctls_trackbar32",
+            "Zoom",
+            hidden_base | TBS_HORZ | TBS_NOTICKS,
+            0,
+            self.scale(328),
+            self.scale(46),
+            self.scale(150),
+            self.scale(32),
+            IDC_ZOOM_SLIDER,
+        );
+        SendMessageW(
+            self.zoom_slider,
+            TBM_SETRANGE,
+            1,
+            (((200u32) << 16) | 50) as LPARAM,
+        );
+        SendMessageW(self.zoom_slider, TBM_SETPOS, 1, 100);
+        SendMessageW(self.zoom_slider, TBM_SETLINESIZE, 0, 5);
+        SendMessageW(self.zoom_slider, TBM_SETPAGESIZE, 0, 10);
+        let zoom_in_btn = self.child(
+            self.main,
+            "BUTTON",
+            "+",
+            hidden_push,
+            0,
+            self.scale(482),
+            self.scale(46),
+            self.scale(32),
+            self.scale(32),
+            IDC_BTN_ZOOM_IN,
         );
         let zoom100_btn = self.child(
             self.main,
@@ -1153,10 +1243,10 @@ impl App {
             "100%",
             hidden_toggle,
             0,
-            self.scale(228),
-            self.scale(46),
-            self.scale(64),
-            self.scale(32),
+            self.scale(292),
+            self.scale(82),
+            self.scale(60),
+            self.scale(28),
             IDC_BTN_ZOOM_100,
         );
         let zoom125_btn = self.child(
@@ -1165,10 +1255,10 @@ impl App {
             "125%",
             hidden_toggle,
             0,
-            self.scale(296),
-            self.scale(46),
-            self.scale(64),
-            self.scale(32),
+            self.scale(356),
+            self.scale(82),
+            self.scale(60),
+            self.scale(28),
             IDC_BTN_ZOOM_125,
         );
         let zoom150_btn = self.child(
@@ -1177,10 +1267,10 @@ impl App {
             "150%",
             hidden_toggle,
             0,
-            self.scale(364),
-            self.scale(46),
-            self.scale(64),
-            self.scale(32),
+            self.scale(420),
+            self.scale(82),
+            self.scale(60),
+            self.scale(28),
             IDC_BTN_ZOOM_150,
         );
         let preview_btn = self.child(
@@ -1189,9 +1279,9 @@ impl App {
             "Print Preview",
             hidden_push,
             0,
-            self.scale(460),
+            self.scale(624),
             self.scale(46),
-            self.scale(104),
+            self.scale(110),
             self.scale(32),
             IDC_BTN_PREVIEW,
         );
@@ -1205,7 +1295,6 @@ impl App {
             i_btn,
             u_btn,
             s_btn,
-            color_btn,
             font_dlg_btn,
             bullet_btn,
             left_btn,
@@ -1216,7 +1305,10 @@ impl App {
             find_btn,
             replace_btn,
             select_btn,
+            ruler_btn,
             wrap_btn,
+            zoom_out_btn,
+            zoom_in_btn,
             zoom100_btn,
             zoom125_btn,
             zoom150_btn,
@@ -1308,10 +1400,11 @@ impl App {
         let w = rc.right.max(0);
         let client_h = rc.bottom.max(0);
         let ribbon_h = self.ribbon_height();
-        let ruler_h = self.scale(26);
+        let ruler_h = if self.show_ruler { self.scale(26) } else { 0 };
         let status_h = self.scale(26);
         let edit_h = (client_h - ribbon_h - ruler_h - status_h).max(0);
         if !self.ruler.is_null() {
+            ShowWindow(self.ruler, if self.show_ruler { SW_SHOW } else { SW_HIDE });
             MoveWindow(self.ruler, 0, ribbon_h, w, ruler_h, 1);
         }
         MoveWindow(self.edit, 0, ribbon_h + ruler_h, w, edit_h, 1);
@@ -1342,8 +1435,8 @@ impl App {
 
         if !self.status.is_null() {
             SendMessageW(self.status, WM_SIZE, 0, 0);
-            let parts = [w * 55 / 100, w * 80 / 100, -1];
-            SendMessageW(self.status, SB_SETPARTS, 3, parts.as_ptr() as LPARAM);
+            let parts = [w * 24 / 100, w * 46 / 100, w * 70 / 100, -1];
+            SendMessageW(self.status, SB_SETPARTS, 4, parts.as_ptr() as LPARAM);
         }
         self.refresh_status();
     }
@@ -1521,6 +1614,70 @@ impl App {
         }
     }
 
+    unsafe fn paint_color_button(&self, dis: &DRAWITEMSTRUCT) {
+        let hdc = dis.hDC;
+        let rc = dis.rcItem;
+        let color = match dis.CtlID {
+            IDC_COLOR_INK => COL_SWATCH_INK,
+            IDC_COLOR_BLUE => COL_SWATCH_BLUE,
+            IDC_COLOR_ORANGE => COL_SWATCH_ORANGE,
+            _ => return,
+        };
+        let pressed = dis.itemState & ODS_SELECTED != 0;
+        fill_box(
+            hdc,
+            rc.left,
+            rc.top,
+            rc.right,
+            rc.bottom,
+            if pressed {
+                COL_SWATCH_PRESSED
+            } else {
+                COL_RIBBON_BG
+            },
+        );
+        let cx = (rc.left + rc.right) / 2;
+        let cy = (rc.top + rc.bottom) / 2;
+        let outer = self.scale(9).max(7);
+
+        let white = CreateSolidBrush(rgb(255, 255, 255));
+        let edge_pen = CreatePen(
+            PS_SOLID,
+            1,
+            if pressed {
+                COL_RIBBON_BLUE
+            } else {
+                COL_SWATCH_EDGE
+            },
+        );
+        let old_brush = SelectObject(hdc, white as HGDIOBJ);
+        let old_pen = SelectObject(hdc, edge_pen as HGDIOBJ);
+        Ellipse(hdc, cx - outer, cy - outer, cx + outer + 1, cy + outer + 1);
+
+        let fill = CreateSolidBrush(color);
+        let fill_pen = CreatePen(PS_SOLID, 1, color);
+        SelectObject(hdc, fill as HGDIOBJ);
+        SelectObject(hdc, fill_pen as HGDIOBJ);
+        let inner = (outer - self.scale(2).max(1)).max(4);
+        Ellipse(hdc, cx - inner, cy - inner, cx + inner + 1, cy + inner + 1);
+
+        SelectObject(hdc, old_brush);
+        SelectObject(hdc, old_pen);
+        DeleteObject(white as HGDIOBJ);
+        DeleteObject(edge_pen as HGDIOBJ);
+        DeleteObject(fill as HGDIOBJ);
+        DeleteObject(fill_pen as HGDIOBJ);
+
+        if dis.itemState & ODS_FOCUS != 0 {
+            let mut focus = rc;
+            focus.left += self.scale(1);
+            focus.right -= self.scale(1);
+            focus.top += self.scale(1);
+            focus.bottom -= self.scale(1);
+            DrawFocusRect(hdc, &focus);
+        }
+    }
+
     unsafe fn paint_ribbon(&self, hwnd: HWND) {
         let mut ps: PAINTSTRUCT = zeroed();
         let hdc = BeginPaint(hwnd, &mut ps);
@@ -1568,7 +1725,7 @@ impl App {
                 );
             }
         } else {
-            for x in [214, 448] {
+            for x in [282, 612] {
                 let sx = self.scale(x);
                 fill_box(
                     hdc,
@@ -1580,9 +1737,9 @@ impl App {
                 );
             }
             for (label, l, r) in [
-                ("Show or hide", 8, 210),
-                ("Zoom", 220, 440),
-                ("Page", 452, 580),
+                ("Show or hide", 8, 276),
+                ("Zoom", 288, 604),
+                ("Page", 616, 744),
             ] {
                 draw_label(
                     hdc,
@@ -1595,6 +1752,17 @@ impl App {
                     self.ui_font_small,
                 );
             }
+            let zoom_text = format!("{}%", self.zoom);
+            draw_label(
+                hdc,
+                &zoom_text,
+                self.scale(518),
+                self.scale(46),
+                self.scale(590),
+                self.scale(78),
+                COL_RIBBON_TEXT,
+                self.ui_font_bold,
+            );
         }
 
         EndPaint(hwnd, &ps);
@@ -1678,6 +1846,21 @@ impl App {
         pf
     }
 
+    unsafe fn document_word_count(&self) -> usize {
+        if self.edit.is_null() {
+            return 0;
+        }
+        let len = SendMessageW(self.edit, WM_GETTEXTLENGTH, 0, 0) as usize;
+        if len == 0 {
+            return 0;
+        }
+        let mut buf = vec![0u16; len + 1];
+        let copied =
+            SendMessageW(self.edit, WM_GETTEXT, buf.len(), buf.as_mut_ptr() as LPARAM) as usize;
+        let text = String::from_utf16_lossy(&buf[..copied.min(len)]);
+        app_core::count_words(&text)
+    }
+
     fn is_modified(&self) -> bool {
         unsafe { SendMessageW(self.edit, RE_EM_GETMODIFY, 0, 0) != 0 }
     }
@@ -1712,15 +1895,16 @@ impl App {
         let line_start =
             SendMessageW(self.edit, RE_EM_LINEINDEX, line_idx.max(0) as WPARAM, 0) as i32;
         let part0 = app_core::format_line_col(line_idx.max(0) as usize, line_start, sel.cpMin);
-        let part1 = format!("{}%", self.zoom);
-        let part2 = if self.is_modified() {
+        let part1 = format!("Words: {}", self.document_word_count());
+        let part2 = format!("{}%", self.zoom);
+        let part3 = if self.is_modified() {
             "Modified".to_string()
         } else if self.path.is_some() {
             "Saved".to_string()
         } else {
             "Ready".to_string()
         };
-        for (i, text) in [part0, part1, part2].iter().enumerate() {
+        for (i, text) in [part0, part1, part2, part3].iter().enumerate() {
             let w = wide(text);
             SendMessageW(self.status, SB_SETTEXTW, i, w.as_ptr() as LPARAM);
         }
@@ -1792,10 +1976,15 @@ impl App {
     }
 
     unsafe fn sync_view_checks(&self) {
+        self.set_check(IDC_BTN_RULER, self.show_ruler);
         self.set_check(IDC_BTN_WRAP, self.word_wrap);
         self.set_check(IDC_BTN_ZOOM_100, self.zoom == 100);
         self.set_check(IDC_BTN_ZOOM_125, self.zoom == 125);
         self.set_check(IDC_BTN_ZOOM_150, self.zoom == 150);
+        if !self.zoom_slider.is_null() {
+            SendMessageW(self.zoom_slider, TBM_SETPOS, 1, self.zoom as LPARAM);
+        }
+        self.invalidate_ribbon();
     }
 
     unsafe fn refresh_all(&self) {
@@ -1945,7 +2134,6 @@ impl App {
             IDC_BTN_ITALIC,
             IDC_BTN_UNDERLINE,
             IDC_BTN_STRIKE,
-            IDC_BTN_COLOR,
             IDC_BTN_FONT_DLG,
             IDC_BTN_BULLET,
             IDC_BTN_LEFT,
@@ -1956,7 +2144,10 @@ impl App {
             IDC_BTN_FIND,
             IDC_BTN_REPLACE,
             IDC_BTN_SELECT_ALL,
+            IDC_BTN_RULER,
             IDC_BTN_WRAP,
+            IDC_BTN_ZOOM_OUT,
+            IDC_BTN_ZOOM_IN,
             IDC_BTN_ZOOM_100,
             IDC_BTN_ZOOM_125,
             IDC_BTN_ZOOM_150,
@@ -2014,14 +2205,16 @@ impl App {
         place(IDC_RIBBON_PASTE, 16, 44, 54, 58);
         place(IDC_RIBBON_CUT, 74, 44, 70, 27);
         place(IDC_RIBBON_COPY, 74, 73, 70, 27);
-        place(IDC_FONT_COMBO, 172, 44, 170, 260);
-        place(IDC_SIZE_COMBO, 348, 44, 58, 260);
+        place(IDC_FONT_COMBO, 172, 44, 162, 260);
+        place(IDC_SIZE_COMBO, 340, 44, 54, 260);
         place(IDC_BTN_BOLD, 172, 76, 28, 28);
         place(IDC_BTN_ITALIC, 202, 76, 28, 28);
         place(IDC_BTN_UNDERLINE, 232, 76, 28, 28);
         place(IDC_BTN_STRIKE, 262, 76, 28, 28);
-        place(IDC_BTN_COLOR, 296, 76, 56, 28);
-        place(IDC_BTN_FONT_DLG, 358, 76, 68, 28);
+        place(IDC_COLOR_INK, 296, 76, 22, 28);
+        place(IDC_COLOR_BLUE, 320, 76, 22, 28);
+        place(IDC_COLOR_ORANGE, 344, 76, 22, 28);
+        place(IDC_BTN_FONT_DLG, 370, 76, 62, 28);
         place(IDC_BTN_BULLET, 452, 44, 64, 28);
         place(IDC_BTN_LEFT, 452, 76, 40, 28);
         place(IDC_BTN_CENTER, 496, 76, 50, 28);
@@ -2031,11 +2224,15 @@ impl App {
         place(IDC_BTN_FIND, 756, 44, 54, 28);
         place(IDC_BTN_REPLACE, 814, 44, 62, 28);
         place(IDC_BTN_SELECT_ALL, 880, 44, 76, 28);
-        place(IDC_BTN_WRAP, 16, 46, 160, 32);
-        place(IDC_BTN_ZOOM_100, 228, 46, 64, 32);
-        place(IDC_BTN_ZOOM_125, 296, 46, 64, 32);
-        place(IDC_BTN_ZOOM_150, 364, 46, 64, 32);
-        place(IDC_BTN_PREVIEW, 460, 46, 104, 32);
+        place(IDC_BTN_RULER, 16, 46, 112, 32);
+        place(IDC_BTN_WRAP, 136, 46, 124, 32);
+        place(IDC_BTN_ZOOM_OUT, 292, 46, 32, 32);
+        place(IDC_ZOOM_SLIDER, 328, 46, 150, 32);
+        place(IDC_BTN_ZOOM_IN, 482, 46, 32, 32);
+        place(IDC_BTN_ZOOM_100, 292, 82, 60, 28);
+        place(IDC_BTN_ZOOM_125, 356, 82, 60, 28);
+        place(IDC_BTN_ZOOM_150, 420, 82, 60, 28);
+        place(IDC_BTN_PREVIEW, 624, 46, 110, 32);
         for (id, left, width) in [
             (IDC_TAB_FILE, 6, 62),
             (IDC_TAB_HOME, 72, 76),
@@ -2072,6 +2269,23 @@ impl App {
                 self.layout();
                 0
             }
+            WM_HSCROLL if !self.zoom_slider.is_null() && lparam as HWND == self.zoom_slider => {
+                // Trackbar scroll codes: 0..3 line/page, 4..5 thumb, 6..7 ends.
+                let code = (wparam & 0xFFFF) as u32;
+                let tracked = ((wparam >> 16) & 0xFFFF) as u32;
+                let pos = match code {
+                    4 | 5 => tracked,
+                    0 => self.zoom.saturating_sub(5),
+                    1 => self.zoom.saturating_add(5),
+                    2 => self.zoom.saturating_sub(10),
+                    3 => self.zoom.saturating_add(10),
+                    6 => 50,
+                    7 => 200,
+                    _ => self.zoom,
+                };
+                self.apply_zoom(pos);
+                0
+            }
             WM_PAINT => {
                 self.paint_ribbon(hwnd);
                 0
@@ -2085,6 +2299,10 @@ impl App {
                         IDC_TAB_FILE | IDC_TAB_HOME | IDC_TAB_VIEW | IDC_HELP_BTN
                     ) {
                         self.paint_tab_button(&*dis);
+                        return 1;
+                    }
+                    if matches!(id, IDC_COLOR_INK | IDC_COLOR_BLUE | IDC_COLOR_ORANGE) {
+                        self.paint_color_button(&*dis);
                         return 1;
                     }
                 }
@@ -2244,13 +2462,23 @@ impl App {
             ID_EDIT_REPLACE | IDC_BTN_REPLACE => self.show_find_window(true),
             ID_EDIT_FIND_NEXT => self.find_next_with_last(),
             ID_VIEW_WORD_WRAP | IDC_BTN_WRAP => self.toggle_word_wrap(),
+            IDC_BTN_RULER => self.toggle_ruler(),
+            IDC_BTN_ZOOM_OUT => self.set_zoom(self.zoom.saturating_sub(10).max(50)),
+            IDC_BTN_ZOOM_IN => self.set_zoom(self.zoom.saturating_add(10).min(200)),
             ID_VIEW_ZOOM_100 | IDC_BTN_ZOOM_100 => self.set_zoom(100),
             ID_VIEW_ZOOM_125 | IDC_BTN_ZOOM_125 => self.set_zoom(125),
             ID_VIEW_ZOOM_150 | IDC_BTN_ZOOM_150 => self.set_zoom(150),
             ID_INSERT_DATETIME | IDC_BTN_DATETIME => self.insert_datetime(),
             ID_INSERT_PICTURE | IDC_BTN_PICTURE => self.insert_picture(),
             ID_FORMAT_FONT | IDC_BTN_FONT_DLG => self.font_dialog(),
-            ID_FORMAT_COLOR | IDC_BTN_COLOR => self.color_dialog(),
+            IDC_COLOR_INK | IDC_COLOR_BLUE | IDC_COLOR_ORANGE => {
+                let color = match id {
+                    IDC_COLOR_INK => COL_SWATCH_INK,
+                    IDC_COLOR_BLUE => COL_SWATCH_BLUE,
+                    _ => COL_SWATCH_ORANGE,
+                };
+                self.apply_text_color(color);
+            }
             ID_CHAR_BOLD | IDC_BTN_BOLD => self.toggle_char_effect(RE_CFM_BOLD, RE_CFE_BOLD),
             ID_CHAR_ITALIC | IDC_BTN_ITALIC => {
                 self.toggle_char_effect(RE_CFM_ITALIC, RE_CFE_ITALIC)
@@ -2396,18 +2624,28 @@ impl App {
         SetFocus(self.edit);
     }
 
-    unsafe fn set_zoom(&mut self, zoom: u32) {
-        let (num, den): (WPARAM, LPARAM) = match zoom {
-            125 => (5, 4),
-            150 => (3, 2),
-            _ => (1, 1),
-        };
-        SendMessageW(self.edit, RE_EM_SETZOOM, num, den);
-        self.zoom = match zoom {
-            125 | 150 => zoom,
-            _ => 100,
-        };
+    unsafe fn apply_zoom(&mut self, zoom: u32) {
+        let zoom = zoom.clamp(50, 200);
+        let g = gcd(zoom, 100);
+        SendMessageW(
+            self.edit,
+            RE_EM_SETZOOM,
+            (zoom / g) as WPARAM,
+            (100 / g) as LPARAM,
+        );
+        self.zoom = zoom;
         self.refresh_status();
+        self.sync_view_checks();
+    }
+
+    unsafe fn set_zoom(&mut self, zoom: u32) {
+        self.apply_zoom(zoom);
+        SetFocus(self.edit);
+    }
+
+    unsafe fn toggle_ruler(&mut self) {
+        self.show_ruler = !self.show_ruler;
+        self.layout();
         self.sync_view_checks();
         SetFocus(self.edit);
     }
@@ -2550,32 +2788,18 @@ impl App {
         }
     }
 
-    unsafe fn color_dialog(&mut self) {
-        let cur = self.get_char_format();
-        let initial = if cur.dwEffects & RE_CFE_AUTOCOLOR != 0 {
-            0
-        } else {
-            cur.crTextColor
-        };
-        let mut ccd: CHOOSECOLORW = zeroed();
-        ccd.lStructSize = size_of::<CHOOSECOLORW>() as u32;
-        ccd.hwndOwner = self.main;
-        ccd.rgbResult = initial;
-        ccd.lpCustColors = self.custom_colors.as_mut_ptr();
-        ccd.Flags = CC_RGBINIT | CC_FULLOPEN;
-        if ChooseColorW(&mut ccd) != 0 {
-            let mut cf: CHARFORMAT2W = zeroed();
-            cf.cbSize = size_of::<CHARFORMAT2W>() as u32;
-            cf.dwMask = RE_CFM_COLOR;
-            cf.crTextColor = ccd.rgbResult;
-            SendMessageW(
-                self.edit,
-                RE_EM_SETCHARFORMAT,
-                RE_SCF_SELECTION,
-                &cf as *const _ as LPARAM,
-            );
-            self.after_doc_action();
-        }
+    unsafe fn apply_text_color(&mut self, color: COLORREF) {
+        let mut cf: CHARFORMAT2W = zeroed();
+        cf.cbSize = size_of::<CHARFORMAT2W>() as u32;
+        cf.dwMask = RE_CFM_COLOR;
+        cf.crTextColor = color;
+        SendMessageW(
+            self.edit,
+            RE_EM_SETCHARFORMAT,
+            RE_SCF_SELECTION,
+            &cf as *const _ as LPARAM,
+        );
+        self.after_doc_action();
     }
 
     unsafe fn show_about(&self) {
@@ -3594,7 +3818,7 @@ unsafe fn run() {
 
     let icc = INITCOMMONCONTROLSEX {
         dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32,
-        dwICC: ICC_STANDARD_CLASSES,
+        dwICC: ICC_STANDARD_CLASSES | ICC_BAR_CLASSES,
     };
     InitCommonControlsEx(&icc);
 

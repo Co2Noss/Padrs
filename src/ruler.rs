@@ -43,10 +43,9 @@ const COL_BORDER: COLORREF = rgb(201, 214, 228);
 const COL_TICK: COLORREF = rgb(138, 154, 174);
 const COL_TICK_MAJOR: COLORREF = rgb(81, 98, 116);
 const COL_LABEL: COLORREF = rgb(81, 98, 116);
-const COL_MARKER_BLUE: COLORREF = rgb(38, 108, 178);
-const COL_MARKER_RIGHT: COLORREF = rgb(81, 98, 116);
-const COL_MARKER_ACTIVE: COLORREF = rgb(216, 98, 42);
-const COL_MARKER_BORDER: COLORREF = rgb(36, 49, 61);
+const COL_MARKER_ORANGE: COLORREF = rgb(232, 102, 42);
+const COL_MARKER_ACTIVE: COLORREF = rgb(201, 77, 23);
+const COL_MARKER_BORDER: COLORREF = rgb(120, 48, 16);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RulerMetrics {
@@ -528,17 +527,17 @@ unsafe fn paint_ruler(hwnd: HWND, state: &RulerState) {
     let first_color = if state.drag == Some(Marker::FirstLine) {
         COL_MARKER_ACTIVE
     } else {
-        COL_MARKER_BLUE
+        COL_MARKER_ORANGE
     };
     let left_color = if state.drag == Some(Marker::Left) {
         COL_MARKER_ACTIVE
     } else {
-        COL_MARKER_BLUE
+        COL_MARKER_ORANGE
     };
     let right_color = if state.drag == Some(Marker::Right) {
         COL_MARKER_ACTIVE
     } else {
-        COL_MARKER_RIGHT
+        COL_MARKER_ORANGE
     };
 
     let first_points = [

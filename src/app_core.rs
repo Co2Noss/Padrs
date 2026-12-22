@@ -226,6 +226,16 @@ pub fn format_line_col(line_index: usize, line_start: i32, cp_min: i32) -> Strin
     format!("Ln {}, Col {}", line_index.saturating_add(1), col)
 }
 
+/// Count words as runs of text separated by whitespace or an inline picture.
+///
+/// RichEdit uses U+FFFC (object replacement character) for embedded pictures,
+/// so it counts as a separator and not as a word.
+pub fn count_words(text: &str) -> usize {
+    text.split(|c: char| c.is_whitespace() || c == '\u{FFFC}')
+        .filter(|word| !word.is_empty())
+        .count()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -468,6 +478,25 @@ mod tests {
             vec!["a", "b", "c"]
         );
         assert_eq!(normalize_recent_files(&[], "first", 10), vec!["first"]);
+    }
+
+    #[test]
+    fn word_count_handles_empty_and_whitespace() {
+        assert_eq!(count_words(""), 0);
+        assert_eq!(count_words("   \n\t  "), 0);
+        assert_eq!(count_words("hello"), 1);
+        assert_eq!(count_words("  one   two\nthree\tfour  "), 4);
+        assert_eq!(count_words("one\u{00A0}two"), 2);
+        assert_eq!(count_words("caf\u{00E9} d\u{00E9}j\u{00E0}"), 2);
+        assert_eq!(count_words("a-b c.d"), 2);
+    }
+
+    #[test]
+    fn word_count_treats_inline_pictures_as_separators() {
+        assert_eq!(count_words("\u{FFFC}"), 0);
+        assert_eq!(count_words("alpha\u{FFFC}beta"), 2);
+        assert_eq!(count_words("one \u{FFFC} two"), 2);
+        assert_eq!(count_words("text\u{FFFC}"), 1);
     }
 
     #[test]
