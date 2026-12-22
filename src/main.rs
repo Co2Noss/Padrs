@@ -9,7 +9,8 @@ mod ruler;
 use app_core::{DocKind, WindowSetting};
 use richedit::*;
 use ruler::{RulerMetrics, RULER_CHANGED, RULER_ID};
-use std::collections::BTreeSet;
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap};
 use std::ffi::c_void;
 use std::fs;
 use std::mem::{size_of, zeroed};
@@ -24,12 +25,12 @@ use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
 use windows_sys::Win32::Graphics::Gdi::{
     BeginPaint, ClientToScreen, CreateFontW, CreatePen, CreateSolidBrush, DeleteDC, DeleteObject,
     DrawFocusRect, DrawTextW, Ellipse, EndPaint, EnumFontFamiliesExW, FillRect, GetDC,
-    GetDeviceCaps, GetMonitorInfoW, GetSysColorBrush, InvalidateRect, MonitorFromRect, ReleaseDC,
-    SelectObject, SetBkMode, SetTextColor, UpdateWindow, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS,
-    COLOR_BTNFACE, DEFAULT_CHARSET, DEFAULT_PITCH, DT_CENTER, DT_NOPREFIX, DT_SINGLELINE,
-    DT_VCENTER, FF_DONTCARE, FW_BOLD, FW_NORMAL, HDC, HFONT, HGDIOBJ, HORZRES, LOGFONTW,
-    LOGPIXELSX, LOGPIXELSY, MONITORINFO, MONITOR_DEFAULTTONULL, OUT_DEFAULT_PRECIS, PAINTSTRUCT,
-    PS_SOLID, TEXTMETRICW, TRANSPARENT, VERTRES,
+    GetDeviceCaps, GetMonitorInfoW, GetSysColorBrush, InvalidateRect, LineTo, MonitorFromRect,
+    MoveToEx, ReleaseDC, SelectObject, SetBkMode, SetTextColor, UpdateWindow, CLEARTYPE_QUALITY,
+    CLIP_DEFAULT_PRECIS, COLOR_BTNFACE, DEFAULT_CHARSET, DEFAULT_PITCH, DT_CENTER, DT_NOPREFIX,
+    DT_SINGLELINE, DT_VCENTER, FF_DONTCARE, FW_BOLD, FW_NORMAL, HDC, HFONT, HGDIOBJ, HORZRES,
+    LOGFONTW, LOGPIXELSX, LOGPIXELSY, MONITORINFO, MONITOR_DEFAULTTONULL, OUT_DEFAULT_PRECIS,
+    PAINTSTRUCT, PS_SOLID, TEXTMETRICW, TRANSPARENT, VERTRES,
 };
 use windows_sys::Win32::Storage::Xps::{EndDoc, EndPage, StartDocW, StartPage, DOCINFOW};
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, LoadLibraryW};
@@ -199,6 +200,80 @@ const COL_SWATCH_BLUE: COLORREF = rgb(30, 95, 168);
 const COL_SWATCH_ORANGE: COLORREF = rgb(217, 87, 29);
 const COL_SWATCH_EDGE: COLORREF = rgb(150, 163, 178);
 const COL_SWATCH_PRESSED: COLORREF = rgb(215, 230, 247);
+const COL_BUTTON_PRESSED: COLORREF = rgb(203, 224, 244);
+
+// Segoe MDL2 Assets glyph codes, present on Windows 10 and 11.
+const ICON_PASTE: u16 = 0xE77F;
+const ICON_CUT: u16 = 0xE8C6;
+const ICON_COPY: u16 = 0xE8C8;
+const ICON_PICTURE: u16 = 0xE8B9;
+const ICON_DATETIME: u16 = 0xEC92;
+const ICON_FONT: u16 = 0xE8D2;
+const ICON_BOLD: u16 = 0xE8DD;
+const ICON_ITALIC: u16 = 0xE8DB;
+const ICON_UNDERLINE: u16 = 0xE8DC;
+const ICON_STRIKE: u16 = 0xEDE0;
+const ICON_BULLETS: u16 = 0xE8FD;
+const ICON_ALIGN_LEFT: u16 = 0xE8E4;
+const ICON_ALIGN_CENTER: u16 = 0xE8E3;
+const ICON_ALIGN_RIGHT: u16 = 0xE8E2;
+const ICON_FIND: u16 = 0xE721;
+const ICON_REPLACE: u16 = 0xE8AB;
+const ICON_SELECT_ALL: u16 = 0xE8B3;
+const ICON_ZOOM_OUT: u16 = 0xE71F;
+const ICON_ZOOM_IN: u16 = 0xE8A3;
+const ICON_PREVIEW: u16 = 0xE8FF;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ButtonKind {
+    Large,
+    LargeSmall,
+    Compact,
+    CompactSmall,
+    IconOnly,
+    TextOnly,
+}
+
+#[derive(Clone, Copy)]
+enum ButtonIcon {
+    Glyph(u16),
+    Ruler,
+    WordWrap,
+}
+
+fn ribbon_button_spec(id: u32) -> Option<(ButtonKind, ButtonIcon, &'static str)> {
+    use ButtonIcon::{Glyph, Ruler, WordWrap};
+    use ButtonKind::*;
+    let spec = match id {
+        IDC_RIBBON_PASTE => (Large, Glyph(ICON_PASTE), "Paste"),
+        IDC_RIBBON_CUT => (Compact, Glyph(ICON_CUT), "Cut"),
+        IDC_RIBBON_COPY => (Compact, Glyph(ICON_COPY), "Copy"),
+        IDC_BTN_BOLD => (IconOnly, Glyph(ICON_BOLD), "Bold"),
+        IDC_BTN_ITALIC => (IconOnly, Glyph(ICON_ITALIC), "Italic"),
+        IDC_BTN_UNDERLINE => (IconOnly, Glyph(ICON_UNDERLINE), "Underline"),
+        IDC_BTN_STRIKE => (IconOnly, Glyph(ICON_STRIKE), "Strikethrough"),
+        IDC_BTN_FONT_DLG => (CompactSmall, Glyph(ICON_FONT), "Font..."),
+        IDC_BTN_BULLET => (LargeSmall, Glyph(ICON_BULLETS), "Bullets"),
+        IDC_BTN_LEFT => (LargeSmall, Glyph(ICON_ALIGN_LEFT), "Left"),
+        IDC_BTN_CENTER => (LargeSmall, Glyph(ICON_ALIGN_CENTER), "Center"),
+        IDC_BTN_RIGHT => (LargeSmall, Glyph(ICON_ALIGN_RIGHT), "Right"),
+        IDC_BTN_PICTURE => (Large, Glyph(ICON_PICTURE), "Picture"),
+        IDC_BTN_DATETIME => (Large, Glyph(ICON_DATETIME), "Date and time"),
+        IDC_BTN_FIND => (Compact, Glyph(ICON_FIND), "Find"),
+        IDC_BTN_REPLACE => (Compact, Glyph(ICON_REPLACE), "Replace"),
+        IDC_BTN_SELECT_ALL => (Compact, Glyph(ICON_SELECT_ALL), "Select all"),
+        IDC_BTN_RULER => (Compact, Ruler, "Show ruler"),
+        IDC_BTN_WRAP => (Compact, WordWrap, "Word Wrap"),
+        IDC_BTN_ZOOM_OUT => (IconOnly, Glyph(ICON_ZOOM_OUT), "Zoom out"),
+        IDC_BTN_ZOOM_IN => (IconOnly, Glyph(ICON_ZOOM_IN), "Zoom in"),
+        IDC_BTN_ZOOM_100 => (TextOnly, Glyph(0), "100%"),
+        IDC_BTN_ZOOM_125 => (TextOnly, Glyph(0), "125%"),
+        IDC_BTN_ZOOM_150 => (TextOnly, Glyph(0), "150%"),
+        IDC_BTN_PREVIEW => (Compact, Glyph(ICON_PREVIEW), "Print Preview"),
+        _ => return None,
+    };
+    Some(spec)
+}
 
 // Find/Replace controls.
 const ID_FIND_NEXT: u32 = 1;
@@ -251,9 +326,9 @@ struct App {
     ui_font: HFONT,
     ui_font_bold: HFONT,
     ui_font_small: HFONT,
-    button_bold_font: HFONT,
-    button_italic_font: HFONT,
-    button_underline_font: HFONT,
+    icon_font: HFONT,
+    icon_font_large: HFONT,
+    checks: RefCell<HashMap<u32, bool>>,
     hinst: HINSTANCE,
 }
 
@@ -746,16 +821,86 @@ unsafe extern "system" fn find_wndproc(
     }
 }
 
+unsafe fn draw_icon_strokes(
+    hdc: HDC,
+    strokes: &[(i32, i32, i32, i32)],
+    width: i32,
+    color: COLORREF,
+) {
+    let pen = CreatePen(PS_SOLID, width.max(1), color);
+    let old_pen = SelectObject(hdc, pen as HGDIOBJ);
+    for &(x1, y1, x2, y2) in strokes {
+        MoveToEx(hdc, x1, y1, null_mut());
+        LineTo(hdc, x2, y2);
+    }
+    SelectObject(hdc, old_pen);
+    DeleteObject(pen as HGDIOBJ);
+}
+
+unsafe fn draw_ruler_icon(hdc: HDC, left: i32, top: i32, width: i32, height: i32, color: COLORREF) {
+    let size = width.min(height).max(1);
+    let px = |v: i32| left + (v * size + 8) / 16;
+    let py = |v: i32| top + (v * size + 8) / 16;
+    let strokes = [
+        (px(2), py(5), px(14), py(5)),
+        (px(14), py(5), px(14), py(11)),
+        (px(14), py(11), px(2), py(11)),
+        (px(2), py(11), px(2), py(5)),
+        (px(5), py(5), px(5), py(8)),
+        (px(8), py(5), px(8), py(9)),
+        (px(11), py(5), px(11), py(8)),
+    ];
+    draw_icon_strokes(hdc, &strokes, (size / 14).max(1), color);
+}
+
+unsafe fn draw_word_wrap_icon(
+    hdc: HDC,
+    left: i32,
+    top: i32,
+    width: i32,
+    height: i32,
+    color: COLORREF,
+) {
+    let size = width.min(height).max(1);
+    let px = |v: i32| left + (v * size + 8) / 16;
+    let py = |v: i32| top + (v * size + 8) / 16;
+    let strokes = [
+        (px(2), py(3), px(13), py(3)),
+        (px(2), py(6), px(13), py(6)),
+        (px(2), py(9), px(9), py(9)),
+        (px(9), py(9), px(12), py(9)),
+        (px(12), py(9), px(12), py(13)),
+        (px(12), py(13), px(7), py(13)),
+        (px(9), py(11), px(7), py(13)),
+        (px(9), py(15), px(7), py(13)),
+    ];
+    draw_icon_strokes(hdc, &strokes, (size / 14).max(1), color);
+}
+
 impl App {
     unsafe fn new(hinst: HINSTANCE) -> App {
         let dpi = GetDpiForSystem().max(96);
         let ui_font = create_font("Segoe UI", dpi, 9.0, FW_NORMAL, false, false, false);
         let ui_font_bold = create_font("Segoe UI", dpi, 9.0, FW_BOLD, false, false, false);
         let ui_font_small = create_font("Segoe UI", dpi, 8.0, FW_NORMAL, false, false, false);
-        let button_bold_font = create_font("Segoe UI", dpi, 9.0, FW_BOLD, false, false, false);
-        let button_italic_font = create_font("Segoe UI", dpi, 9.0, FW_NORMAL, true, false, false);
-        let button_underline_font =
-            create_font("Segoe UI", dpi, 9.0, FW_NORMAL, false, true, false);
+        let icon_font = create_font(
+            "Segoe MDL2 Assets",
+            dpi,
+            12.0,
+            FW_NORMAL,
+            false,
+            false,
+            false,
+        );
+        let icon_font_large = create_font(
+            "Segoe MDL2 Assets",
+            dpi,
+            18.0,
+            FW_NORMAL,
+            false,
+            false,
+            false,
+        );
         App {
             main: null_mut(),
             edit: null_mut(),
@@ -783,9 +928,9 @@ impl App {
             ui_font,
             ui_font_bold,
             ui_font_small,
-            button_bold_font,
-            button_italic_font,
-            button_underline_font,
+            icon_font,
+            icon_font_large,
+            checks: RefCell::new(HashMap::new()),
             hinst,
         }
     }
@@ -885,11 +1030,9 @@ impl App {
         );
 
         let base = WS_CHILD | WS_VISIBLE | WS_TABSTOP;
-        let push_style = base | (BS_PUSHBUTTON as u32);
-        let toggle_style = base | (BS_AUTOCHECKBOX as u32) | (BS_PUSHLIKE as u32);
+        let draw_style = base | (BS_OWNERDRAW as u32);
         let hidden_base = WS_CHILD | WS_TABSTOP;
-        let hidden_push = hidden_base | (BS_PUSHBUTTON as u32);
-        let hidden_toggle = hidden_base | (BS_AUTOCHECKBOX as u32) | (BS_PUSHLIKE as u32);
+        let hidden_draw = hidden_base | (BS_OWNERDRAW as u32);
 
         // Real buttons keep the custom-drawn tabs and help button keyboard and
         // screen-reader accessible.
@@ -904,46 +1047,50 @@ impl App {
         }
         self.ruler = ruler::create_ruler(self.main, self.hinst, RULER_ID, self.dpi);
 
-        let y1 = self.scale(44);
-        let y2 = self.scale(76);
+        let y_big = self.scale(42);
+        let y_row1 = self.scale(44);
+        let y_row2 = self.scale(78);
+        let y_format = self.scale(76);
+        let row_h = self.scale(30);
+        let big_h = self.scale(68);
+        let format_h = self.scale(28);
         let combo_h = self.scale(260);
-        let btn_h = self.scale(28);
 
         // Clipboard group.
         let paste_btn = self.child(
             self.main,
             "BUTTON",
             "Paste",
-            push_style,
+            draw_style,
             0,
-            self.scale(16),
-            y1,
-            self.scale(54),
+            self.scale(12),
+            y_big,
             self.scale(58),
+            big_h,
             IDC_RIBBON_PASTE,
         );
         let cut_btn = self.child(
             self.main,
             "BUTTON",
             "Cut",
-            push_style,
+            draw_style,
             0,
-            self.scale(74),
-            y1,
-            self.scale(70),
-            self.scale(27),
+            self.scale(76),
+            y_row1,
+            self.scale(72),
+            row_h,
             IDC_RIBBON_CUT,
         );
         let copy_btn = self.child(
             self.main,
             "BUTTON",
             "Copy",
-            push_style,
+            draw_style,
             0,
-            self.scale(74),
-            self.scale(73),
-            self.scale(70),
-            self.scale(27),
+            self.scale(76),
+            y_row2,
+            self.scale(72),
+            row_h,
             IDC_RIBBON_COPY,
         );
 
@@ -954,9 +1101,9 @@ impl App {
             "",
             base | WS_VSCROLL | (CBS_DROPDOWNLIST as u32),
             0,
-            self.scale(172),
-            y1,
-            self.scale(162),
+            self.scale(170),
+            y_row1,
+            self.scale(158),
             combo_h,
             IDC_FONT_COMBO,
         );
@@ -966,8 +1113,8 @@ impl App {
             "11",
             base | (CBS_DROPDOWNLIST as u32),
             0,
-            self.scale(340),
-            y1,
+            self.scale(334),
+            y_row1,
             self.scale(54),
             combo_h,
             IDC_SIZE_COMBO,
@@ -976,56 +1123,56 @@ impl App {
         let b_btn = self.child(
             self.main,
             "BUTTON",
-            "B",
-            toggle_style,
+            "Bold",
+            draw_style,
             0,
-            self.scale(172),
-            y2,
+            self.scale(170),
+            y_format,
             self.scale(28),
-            btn_h,
+            format_h,
             IDC_BTN_BOLD,
         );
         let i_btn = self.child(
             self.main,
             "BUTTON",
-            "I",
-            toggle_style,
+            "Italic",
+            draw_style,
             0,
-            self.scale(202),
-            y2,
+            self.scale(200),
+            y_format,
             self.scale(28),
-            btn_h,
+            format_h,
             IDC_BTN_ITALIC,
         );
         let u_btn = self.child(
             self.main,
             "BUTTON",
-            "U",
-            toggle_style,
+            "Underline",
+            draw_style,
             0,
-            self.scale(232),
-            y2,
+            self.scale(230),
+            y_format,
             self.scale(28),
-            btn_h,
+            format_h,
             IDC_BTN_UNDERLINE,
         );
         let s_btn = self.child(
             self.main,
             "BUTTON",
-            "S",
-            toggle_style,
+            "Strikethrough",
+            draw_style,
             0,
-            self.scale(262),
-            y2,
+            self.scale(260),
+            y_format,
             self.scale(28),
-            btn_h,
+            format_h,
             IDC_BTN_STRIKE,
         );
         let swatch_style = WS_CHILD | WS_VISIBLE | WS_TABSTOP | (BS_OWNERDRAW as u32);
         for (id, label, x) in [
-            (IDC_COLOR_INK, "Charcoal text", 296),
-            (IDC_COLOR_BLUE, "Ribbon blue text", 320),
-            (IDC_COLOR_ORANGE, "Padrs orange text", 344),
+            (IDC_COLOR_INK, "Charcoal text", 294),
+            (IDC_COLOR_BLUE, "Ribbon blue text", 318),
+            (IDC_COLOR_ORANGE, "Padrs orange text", 342),
         ] {
             self.child(
                 self.main,
@@ -1034,9 +1181,9 @@ impl App {
                 swatch_style,
                 0,
                 self.scale(x),
-                y2,
+                y_format,
                 self.scale(22),
-                btn_h,
+                format_h,
                 id,
             );
         }
@@ -1044,12 +1191,12 @@ impl App {
             self.main,
             "BUTTON",
             "Font...",
-            push_style,
+            draw_style,
             0,
-            self.scale(370),
-            y2,
-            self.scale(62),
-            btn_h,
+            self.scale(368),
+            y_format,
+            self.scale(64),
+            format_h,
             IDC_BTN_FONT_DLG,
         );
 
@@ -1058,48 +1205,48 @@ impl App {
             self.main,
             "BUTTON",
             "Bullets",
-            toggle_style,
+            draw_style,
             0,
             self.scale(452),
-            y1,
-            self.scale(64),
-            btn_h,
+            y_big,
+            self.scale(44),
+            big_h,
             IDC_BTN_BULLET,
         );
         let left_btn = self.child(
             self.main,
             "BUTTON",
-            "Left",
-            toggle_style,
+            "Align left",
+            draw_style,
             0,
-            self.scale(452),
-            y2,
-            self.scale(40),
-            btn_h,
+            self.scale(498),
+            y_big,
+            self.scale(42),
+            big_h,
             IDC_BTN_LEFT,
         );
         let center_btn = self.child(
             self.main,
             "BUTTON",
-            "Center",
-            toggle_style,
+            "Align center",
+            draw_style,
             0,
-            self.scale(496),
-            y2,
-            self.scale(50),
-            btn_h,
+            self.scale(542),
+            y_big,
+            self.scale(44),
+            big_h,
             IDC_BTN_CENTER,
         );
         let right_btn = self.child(
             self.main,
             "BUTTON",
-            "Right",
-            toggle_style,
+            "Align right",
+            draw_style,
             0,
-            self.scale(550),
-            y2,
+            self.scale(588),
+            y_big,
             self.scale(42),
-            btn_h,
+            big_h,
             IDC_BTN_RIGHT,
         );
 
@@ -1108,24 +1255,24 @@ impl App {
             self.main,
             "BUTTON",
             "Picture",
-            push_style,
+            draw_style,
             0,
-            self.scale(620),
-            y1,
-            self.scale(110),
-            btn_h,
+            self.scale(650),
+            y_big,
+            self.scale(74),
+            big_h,
             IDC_BTN_PICTURE,
         );
         let datetime_btn = self.child(
             self.main,
             "BUTTON",
             "Date and time",
-            push_style,
+            draw_style,
             0,
-            self.scale(620),
-            y2,
-            self.scale(110),
-            btn_h,
+            self.scale(728),
+            y_big,
+            self.scale(88),
+            big_h,
             IDC_BTN_DATETIME,
         );
 
@@ -1134,36 +1281,36 @@ impl App {
             self.main,
             "BUTTON",
             "Find",
-            push_style,
+            draw_style,
             0,
-            self.scale(756),
-            y1,
-            self.scale(54),
-            btn_h,
+            self.scale(836),
+            y_row1,
+            self.scale(60),
+            row_h,
             IDC_BTN_FIND,
         );
         let replace_btn = self.child(
             self.main,
             "BUTTON",
             "Replace",
-            push_style,
+            draw_style,
             0,
-            self.scale(814),
-            y1,
-            self.scale(62),
-            btn_h,
+            self.scale(900),
+            y_row1,
+            self.scale(74),
+            row_h,
             IDC_BTN_REPLACE,
         );
         let select_btn = self.child(
             self.main,
             "BUTTON",
             "Select all",
-            push_style,
+            draw_style,
             0,
-            self.scale(880),
-            y1,
-            self.scale(76),
-            btn_h,
+            self.scale(836),
+            y_row2,
+            self.scale(138),
+            row_h,
             IDC_BTN_SELECT_ALL,
         );
 
@@ -1172,7 +1319,7 @@ impl App {
             self.main,
             "BUTTON",
             "Show ruler",
-            hidden_toggle,
+            hidden_draw,
             0,
             self.scale(16),
             self.scale(46),
@@ -1184,7 +1331,7 @@ impl App {
             self.main,
             "BUTTON",
             "Word Wrap",
-            hidden_toggle,
+            hidden_draw,
             0,
             self.scale(136),
             self.scale(46),
@@ -1195,8 +1342,8 @@ impl App {
         let zoom_out_btn = self.child(
             self.main,
             "BUTTON",
-            "\u{2212}",
-            hidden_push,
+            "Zoom out",
+            hidden_draw,
             0,
             self.scale(292),
             self.scale(46),
@@ -1228,8 +1375,8 @@ impl App {
         let zoom_in_btn = self.child(
             self.main,
             "BUTTON",
-            "+",
-            hidden_push,
+            "Zoom in",
+            hidden_draw,
             0,
             self.scale(482),
             self.scale(46),
@@ -1241,7 +1388,7 @@ impl App {
             self.main,
             "BUTTON",
             "100%",
-            hidden_toggle,
+            hidden_draw,
             0,
             self.scale(292),
             self.scale(82),
@@ -1253,7 +1400,7 @@ impl App {
             self.main,
             "BUTTON",
             "125%",
-            hidden_toggle,
+            hidden_draw,
             0,
             self.scale(356),
             self.scale(82),
@@ -1265,7 +1412,7 @@ impl App {
             self.main,
             "BUTTON",
             "150%",
-            hidden_toggle,
+            hidden_draw,
             0,
             self.scale(420),
             self.scale(82),
@@ -1277,20 +1424,18 @@ impl App {
             self.main,
             "BUTTON",
             "Print Preview",
-            hidden_push,
+            hidden_draw,
             0,
             self.scale(624),
             self.scale(46),
-            self.scale(110),
+            self.scale(124),
             self.scale(32),
             IDC_BTN_PREVIEW,
         );
-        for h in [
+        let _ = (
             paste_btn,
             cut_btn,
             copy_btn,
-            self.font_combo,
-            self.size_combo,
             b_btn,
             i_btn,
             u_btn,
@@ -1313,12 +1458,10 @@ impl App {
             zoom125_btn,
             zoom150_btn,
             preview_btn,
-        ] {
+        );
+        for h in [self.font_combo, self.size_combo] {
             self.set_ui_font(h);
         }
-        SendMessageW(b_btn, WM_SETFONT, self.button_bold_font as WPARAM, 1);
-        SendMessageW(i_btn, WM_SETFONT, self.button_italic_font as WPARAM, 1);
-        SendMessageW(u_btn, WM_SETFONT, self.button_underline_font as WPARAM, 1);
 
         let status_name = wide("msctls_statusbar32");
         self.status = CreateWindowExW(
@@ -1678,6 +1821,222 @@ impl App {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn paint_button_icon(
+        &self,
+        hdc: HDC,
+        icon: ButtonIcon,
+        left: i32,
+        top: i32,
+        right: i32,
+        bottom: i32,
+        color: COLORREF,
+        large: bool,
+    ) {
+        match icon {
+            ButtonIcon::Glyph(code) => {
+                let text = char::from_u32(code as u32)
+                    .map(|c| c.to_string())
+                    .unwrap_or_default();
+                draw_label(
+                    hdc,
+                    &text,
+                    left,
+                    top,
+                    right,
+                    bottom,
+                    color,
+                    if large {
+                        self.icon_font_large
+                    } else {
+                        self.icon_font
+                    },
+                );
+            }
+            ButtonIcon::Ruler => draw_ruler_icon(hdc, left, top, right - left, bottom - top, color),
+            ButtonIcon::WordWrap => {
+                draw_word_wrap_icon(hdc, left, top, right - left, bottom - top, color)
+            }
+        }
+    }
+
+    unsafe fn paint_ribbon_button(
+        &self,
+        dis: &DRAWITEMSTRUCT,
+        kind: ButtonKind,
+        icon: ButtonIcon,
+        label: &str,
+    ) {
+        let hdc = dis.hDC;
+        let rc = dis.rcItem;
+        let pressed = dis.itemState & ODS_SELECTED != 0;
+        let checked = self
+            .checks
+            .borrow()
+            .get(&dis.CtlID)
+            .copied()
+            .unwrap_or(false);
+        fill_box(
+            hdc,
+            rc.left,
+            rc.top,
+            rc.right,
+            rc.bottom,
+            if pressed {
+                COL_BUTTON_PRESSED
+            } else if checked {
+                COL_SWATCH_PRESSED
+            } else {
+                COL_RIBBON_BG
+            },
+        );
+        if pressed || checked {
+            let t = self.scale(1).max(1);
+            fill_box(hdc, rc.left, rc.top, rc.right, rc.top + t, COL_RIBBON_BLUE);
+            fill_box(
+                hdc,
+                rc.left,
+                rc.bottom - t,
+                rc.right,
+                rc.bottom,
+                COL_RIBBON_BLUE,
+            );
+            fill_box(
+                hdc,
+                rc.left,
+                rc.top,
+                rc.left + t,
+                rc.bottom,
+                COL_RIBBON_BLUE,
+            );
+            fill_box(
+                hdc,
+                rc.right - t,
+                rc.top,
+                rc.right,
+                rc.bottom,
+                COL_RIBBON_BLUE,
+            );
+        }
+        let color = if pressed {
+            COL_TAB_ACTIVE_TEXT
+        } else {
+            COL_RIBBON_TEXT
+        };
+        match kind {
+            ButtonKind::Large | ButtonKind::LargeSmall => {
+                let box_size = self.scale(26);
+                let icon_top = rc.top + self.scale(7);
+                let icon_left = (rc.left + rc.right - box_size) / 2;
+                self.paint_button_icon(
+                    hdc,
+                    icon,
+                    icon_left,
+                    icon_top,
+                    icon_left + box_size,
+                    icon_top + box_size,
+                    color,
+                    true,
+                );
+                let (font, label_top) = if kind == ButtonKind::LargeSmall {
+                    (self.ui_font_small, rc.top + self.scale(39))
+                } else {
+                    (self.ui_font, rc.top + self.scale(38))
+                };
+                draw_label(
+                    hdc,
+                    label,
+                    rc.left + self.scale(2),
+                    label_top,
+                    rc.right - self.scale(2),
+                    rc.bottom - self.scale(4),
+                    color,
+                    font,
+                );
+            }
+            ButtonKind::Compact => {
+                let box_size = self.scale(16);
+                let icon_left = rc.left + self.scale(6);
+                let icon_top = rc.top + (rc.bottom - rc.top - box_size) / 2;
+                self.paint_button_icon(
+                    hdc,
+                    icon,
+                    icon_left,
+                    icon_top,
+                    icon_left + box_size,
+                    icon_top + box_size,
+                    color,
+                    false,
+                );
+                draw_label(
+                    hdc,
+                    label,
+                    icon_left + box_size + self.scale(4),
+                    rc.top,
+                    rc.right - self.scale(4),
+                    rc.bottom,
+                    color,
+                    self.ui_font,
+                );
+            }
+            ButtonKind::CompactSmall => {
+                let box_size = self.scale(14);
+                let icon_left = rc.left + self.scale(5);
+                let icon_top = rc.top + (rc.bottom - rc.top - box_size) / 2;
+                self.paint_button_icon(
+                    hdc,
+                    icon,
+                    icon_left,
+                    icon_top,
+                    icon_left + box_size,
+                    icon_top + box_size,
+                    color,
+                    false,
+                );
+                draw_label(
+                    hdc,
+                    label,
+                    icon_left + box_size + self.scale(3),
+                    rc.top,
+                    rc.right - self.scale(2),
+                    rc.bottom,
+                    color,
+                    self.ui_font_small,
+                );
+            }
+            ButtonKind::IconOnly => {
+                self.paint_button_icon(
+                    hdc, icon, rc.left, rc.top, rc.right, rc.bottom, color, false,
+                );
+            }
+            ButtonKind::TextOnly => {
+                draw_label(
+                    hdc,
+                    label,
+                    rc.left + self.scale(2),
+                    rc.top,
+                    rc.right - self.scale(2),
+                    rc.bottom,
+                    color,
+                    self.ui_font,
+                );
+            }
+        }
+        if dis.itemState & ODS_FOCUS != 0 {
+            let inset = if matches!(kind, ButtonKind::Large | ButtonKind::LargeSmall) {
+                self.scale(3)
+            } else {
+                self.scale(2)
+            };
+            let mut focus = rc;
+            focus.left += inset;
+            focus.right -= inset;
+            focus.top += inset;
+            focus.bottom -= inset;
+            DrawFocusRect(hdc, &focus);
+        }
+    }
+
     unsafe fn paint_ribbon(&self, hwnd: HWND) {
         let mut ps: PAINTSTRUCT = zeroed();
         let hdc = BeginPaint(hwnd, &mut ps);
@@ -1695,7 +2054,7 @@ impl App {
         fill_box(hdc, 0, rh - self.scale(1), w, rh, COL_RIBBON_BORDER);
 
         if self.tab == 0 {
-            for x in [160, 440, 608, 744] {
+            for x in [160, 444, 638, 824] {
                 let sx = self.scale(x);
                 fill_box(
                     hdc,
@@ -1708,10 +2067,10 @@ impl App {
             }
             for (label, l, r) in [
                 ("Clipboard", 8, 156),
-                ("Font", 164, 436),
-                ("Paragraph", 444, 604),
-                ("Insert", 612, 740),
-                ("Editing", 748, 972),
+                ("Font", 164, 438),
+                ("Paragraph", 446, 634),
+                ("Insert", 640, 820),
+                ("Editing", 826, 980),
             ] {
                 draw_label(
                     hdc,
@@ -1968,10 +2327,12 @@ impl App {
     }
 
     unsafe fn set_check(&self, id: u32, checked: bool) {
+        self.checks.borrow_mut().insert(id, checked);
         let h = GetDlgItem(self.main, id as i32);
         if !h.is_null() {
             let state = if checked { BST_CHECKED } else { BST_UNCHECKED } as usize;
             SendMessageW(h, BM_SETCHECK, state, 0);
+            InvalidateRect(h, null(), 0);
         }
     }
 
@@ -2059,18 +2420,16 @@ impl App {
             self.ui_font,
             self.ui_font_bold,
             self.ui_font_small,
-            self.button_bold_font,
-            self.button_italic_font,
-            self.button_underline_font,
+            self.icon_font,
+            self.icon_font_large,
         ] {
             delete_font_if_valid(font);
         }
         self.ui_font = null_mut();
         self.ui_font_bold = null_mut();
         self.ui_font_small = null_mut();
-        self.button_bold_font = null_mut();
-        self.button_italic_font = null_mut();
-        self.button_underline_font = null_mut();
+        self.icon_font = null_mut();
+        self.icon_font_large = null_mut();
     }
 
     unsafe fn apply_dpi(&mut self, dpi: u32) {
@@ -2080,18 +2439,30 @@ impl App {
         let new_ui_font = create_font("Segoe UI", dpi, 9.0, FW_NORMAL, false, false, false);
         let new_ui_font_bold = create_font("Segoe UI", dpi, 9.0, FW_BOLD, false, false, false);
         let new_ui_font_small = create_font("Segoe UI", dpi, 8.0, FW_NORMAL, false, false, false);
-        let new_button_bold_font = create_font("Segoe UI", dpi, 9.0, FW_BOLD, false, false, false);
-        let new_button_italic_font =
-            create_font("Segoe UI", dpi, 9.0, FW_NORMAL, true, false, false);
-        let new_button_underline_font =
-            create_font("Segoe UI", dpi, 9.0, FW_NORMAL, false, true, false);
+        let new_icon_font = create_font(
+            "Segoe MDL2 Assets",
+            dpi,
+            12.0,
+            FW_NORMAL,
+            false,
+            false,
+            false,
+        );
+        let new_icon_font_large = create_font(
+            "Segoe MDL2 Assets",
+            dpi,
+            18.0,
+            FW_NORMAL,
+            false,
+            false,
+            false,
+        );
         if [
             new_ui_font,
             new_ui_font_bold,
             new_ui_font_small,
-            new_button_bold_font,
-            new_button_italic_font,
-            new_button_underline_font,
+            new_icon_font,
+            new_icon_font_large,
         ]
         .iter()
         .any(|font| font.is_null())
@@ -2100,9 +2471,8 @@ impl App {
                 new_ui_font,
                 new_ui_font_bold,
                 new_ui_font_small,
-                new_button_bold_font,
-                new_button_italic_font,
-                new_button_underline_font,
+                new_icon_font,
+                new_icon_font_large,
             ] {
                 delete_font_if_valid(font);
             }
@@ -2112,17 +2482,15 @@ impl App {
         let old_ui_font = self.ui_font;
         let old_ui_font_bold = self.ui_font_bold;
         let old_ui_font_small = self.ui_font_small;
-        let old_button_bold_font = self.button_bold_font;
-        let old_button_italic_font = self.button_italic_font;
-        let old_button_underline_font = self.button_underline_font;
+        let old_icon_font = self.icon_font;
+        let old_icon_font_large = self.icon_font_large;
 
         self.dpi = dpi;
         self.ui_font = new_ui_font;
         self.ui_font_bold = new_ui_font_bold;
         self.ui_font_small = new_ui_font_small;
-        self.button_bold_font = new_button_bold_font;
-        self.button_italic_font = new_button_italic_font;
-        self.button_underline_font = new_button_underline_font;
+        self.icon_font = new_icon_font;
+        self.icon_font_large = new_icon_font_large;
         self.reposition_controls();
         for id in [
             IDC_RIBBON_PASTE,
@@ -2156,18 +2524,6 @@ impl App {
             let h = GetDlgItem(self.main, id as i32);
             self.set_ui_font(h);
         }
-        let b = GetDlgItem(self.main, IDC_BTN_BOLD as i32);
-        let i = GetDlgItem(self.main, IDC_BTN_ITALIC as i32);
-        let u = GetDlgItem(self.main, IDC_BTN_UNDERLINE as i32);
-        if !b.is_null() {
-            SendMessageW(b, WM_SETFONT, self.button_bold_font as WPARAM, 1);
-        }
-        if !i.is_null() {
-            SendMessageW(i, WM_SETFONT, self.button_italic_font as WPARAM, 1);
-        }
-        if !u.is_null() {
-            SendMessageW(u, WM_SETFONT, self.button_underline_font as WPARAM, 1);
-        }
         if !self.find_hwnd.is_null() && IsWindow(self.find_hwnd) != 0 {
             EnumChildWindows(self.find_hwnd, Some(set_child_font), self.ui_font as LPARAM);
         }
@@ -2175,9 +2531,8 @@ impl App {
             old_ui_font,
             old_ui_font_bold,
             old_ui_font_small,
-            old_button_bold_font,
-            old_button_italic_font,
-            old_button_underline_font,
+            old_icon_font,
+            old_icon_font_large,
         ] {
             delete_font_if_valid(font);
         }
@@ -2202,28 +2557,28 @@ impl App {
                 );
             }
         };
-        place(IDC_RIBBON_PASTE, 16, 44, 54, 58);
-        place(IDC_RIBBON_CUT, 74, 44, 70, 27);
-        place(IDC_RIBBON_COPY, 74, 73, 70, 27);
-        place(IDC_FONT_COMBO, 172, 44, 162, 260);
-        place(IDC_SIZE_COMBO, 340, 44, 54, 260);
-        place(IDC_BTN_BOLD, 172, 76, 28, 28);
-        place(IDC_BTN_ITALIC, 202, 76, 28, 28);
-        place(IDC_BTN_UNDERLINE, 232, 76, 28, 28);
-        place(IDC_BTN_STRIKE, 262, 76, 28, 28);
-        place(IDC_COLOR_INK, 296, 76, 22, 28);
-        place(IDC_COLOR_BLUE, 320, 76, 22, 28);
-        place(IDC_COLOR_ORANGE, 344, 76, 22, 28);
-        place(IDC_BTN_FONT_DLG, 370, 76, 62, 28);
-        place(IDC_BTN_BULLET, 452, 44, 64, 28);
-        place(IDC_BTN_LEFT, 452, 76, 40, 28);
-        place(IDC_BTN_CENTER, 496, 76, 50, 28);
-        place(IDC_BTN_RIGHT, 550, 76, 42, 28);
-        place(IDC_BTN_PICTURE, 620, 44, 110, 28);
-        place(IDC_BTN_DATETIME, 620, 76, 110, 28);
-        place(IDC_BTN_FIND, 756, 44, 54, 28);
-        place(IDC_BTN_REPLACE, 814, 44, 62, 28);
-        place(IDC_BTN_SELECT_ALL, 880, 44, 76, 28);
+        place(IDC_RIBBON_PASTE, 12, 42, 58, 68);
+        place(IDC_RIBBON_CUT, 76, 44, 72, 30);
+        place(IDC_RIBBON_COPY, 76, 78, 72, 30);
+        place(IDC_FONT_COMBO, 170, 44, 158, 260);
+        place(IDC_SIZE_COMBO, 334, 44, 54, 260);
+        place(IDC_BTN_BOLD, 170, 76, 28, 28);
+        place(IDC_BTN_ITALIC, 200, 76, 28, 28);
+        place(IDC_BTN_UNDERLINE, 230, 76, 28, 28);
+        place(IDC_BTN_STRIKE, 260, 76, 28, 28);
+        place(IDC_COLOR_INK, 294, 76, 22, 28);
+        place(IDC_COLOR_BLUE, 318, 76, 22, 28);
+        place(IDC_COLOR_ORANGE, 342, 76, 22, 28);
+        place(IDC_BTN_FONT_DLG, 368, 76, 64, 28);
+        place(IDC_BTN_BULLET, 452, 42, 44, 68);
+        place(IDC_BTN_LEFT, 498, 42, 42, 68);
+        place(IDC_BTN_CENTER, 542, 42, 44, 68);
+        place(IDC_BTN_RIGHT, 588, 42, 42, 68);
+        place(IDC_BTN_PICTURE, 650, 42, 74, 68);
+        place(IDC_BTN_DATETIME, 728, 42, 88, 68);
+        place(IDC_BTN_FIND, 836, 44, 60, 30);
+        place(IDC_BTN_REPLACE, 900, 44, 74, 30);
+        place(IDC_BTN_SELECT_ALL, 836, 78, 138, 30);
         place(IDC_BTN_RULER, 16, 46, 112, 32);
         place(IDC_BTN_WRAP, 136, 46, 124, 32);
         place(IDC_BTN_ZOOM_OUT, 292, 46, 32, 32);
@@ -2232,7 +2587,7 @@ impl App {
         place(IDC_BTN_ZOOM_100, 292, 82, 60, 28);
         place(IDC_BTN_ZOOM_125, 356, 82, 60, 28);
         place(IDC_BTN_ZOOM_150, 420, 82, 60, 28);
-        place(IDC_BTN_PREVIEW, 624, 46, 110, 32);
+        place(IDC_BTN_PREVIEW, 624, 46, 124, 32);
         for (id, left, width) in [
             (IDC_TAB_FILE, 6, 62),
             (IDC_TAB_HOME, 72, 76),
@@ -2303,6 +2658,10 @@ impl App {
                     }
                     if matches!(id, IDC_COLOR_INK | IDC_COLOR_BLUE | IDC_COLOR_ORANGE) {
                         self.paint_color_button(&*dis);
+                        return 1;
+                    }
+                    if let Some((kind, icon, label)) = ribbon_button_spec(id) {
+                        self.paint_ribbon_button(&*dis, kind, icon, label);
                         return 1;
                     }
                 }

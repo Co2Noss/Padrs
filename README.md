@@ -44,6 +44,7 @@ The scan uses the `VT_API_KEY` repository secret, which must contain a VirusTota
 - Blue tab strip with **File**, **Home**, and **View**, plus a **Help** button in the top-right corner that opens the About box.
 - The tabs and Help button are real owner-draw buttons, so they work with the keyboard, Tab focus, screen readers, and UI Automation.
 - **Home** groups:
+  - All ribbon action buttons have icons, and active toggles show a blue outline with a light blue fill.
   - **Clipboard:** Paste, Cut, Copy.
   - **Font:** font family, size, bold, italic, underline, strikethrough, three quick text colors (charcoal, ribbon blue, and Padrs orange), and the Font dialog.
   - **Paragraph:** bullets and left, center, or right alignment.
