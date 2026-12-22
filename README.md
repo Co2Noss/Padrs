@@ -4,6 +4,8 @@
 
 <h1 align="center">Padrs</h1>
 
+<p align="center"><em>Pronounced <strong>Padders</strong> (<code>/ˈpæd.ərz/</code>)</em></p>
+
 <p align="center"><strong>Crisp, crate-friendly, and directly ties a notepad to Rust.</strong></p>
 
 <p align="center">

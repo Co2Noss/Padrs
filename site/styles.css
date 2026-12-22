@@ -423,6 +423,22 @@ output {
   background: linear-gradient(transparent 68%, rgba(232, 102, 42, 0.3) 68%);
 }
 
+.hero-pronounce {
+  margin: -8px 0 16px;
+  color: var(--ink-soft);
+  font-family: var(--font-display);
+  font-size: 1rem;
+}
+
+.hero-pronounce strong {
+  color: var(--ink);
+}
+
+.hero-pronounce code {
+  color: var(--blue-deep);
+  font-size: 0.88em;
+}
+
 .hero-tagline {
   margin-bottom: 14px;
   color: var(--blue-deep);
